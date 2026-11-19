@@ -17,7 +17,7 @@ Repo-level tests that pin project-wide invariants rather than one package stay
 at the `tests/` root (`test_packaging.py`, `test_offline_import.py`,
 `test_template_validation.py`, `test_smoke.py`, `test_example_backend.py`,
 `test_conftest_offline_tripwire.py`, `test_run_tests_wrapper.py`,
-`test_ci_gate_tasks.py`) alongside the
+`test_ci_gate_tasks.py`, `test_docs_toolchain.py`) alongside the
 fixtures infrastructure
 tests (`test_document_fixtures.py`, `test_sources_manifest.py`).
 
@@ -108,6 +108,11 @@ basenames may repeat across groups (`cli/test_config.py` vs
   config roots, the scratch directory under the cache root, and the guard
   that no package picks a directory of its own (only the generic config
   engine may reach for platformdirs).
+- `test_docs_toolchain.py` — the docs toolchain pins its icons path (pc-wl3.1):
+  the formatter imports and reads the tree icons, they come from the
+  `zensical-ui` package, no material fallback is installed, and the installed
+  `markdown-exec` carries the theme API. The failure mode is an import-time
+  crash, so the guard is an import, not a rendering.
 - `typing_consumer.py` — type-level consumer contract (checked by `ty`).
 - `test-cache/` — pytest-owned cache dir; scaffolded synthetic documents
   only; self-ignored, never committed. Never written to directly — access it

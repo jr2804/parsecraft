@@ -43,6 +43,14 @@ one-file-owns-each-definition pattern in `.agents/FILES.md`.
   (`validator = "markdown_exec.validator"`,
   `format = "markdown_exec.formatter"`). Dropping the mermaid fence makes every
   diagram build as a plain code block, silently.
+- **The formatter resolves its icons through the Zensical theme.** `markdown_exec`
+  reads its tree icons at import time, from the theme directory the Zensical API
+  reports (`zensical-ui` since Zensical 0.0.74 moved the templates). The dev
+  group therefore floors `markdown-exec>=1.12.6` — the release that asks the
+  API instead of guessing `zensical/templates` — and `zensical>=0.0.74`; the
+  material package that used to stand in for the moved templates is gone, and
+  `tests/test_docs_toolchain.py` pins the resolution. A build that suddenly
+  fails to import the formatter means one of the two floors moved.
 - **README embedding.** `docs/index.md` includes the repository README via
   `--8<-- "README.md"` (pymdownx.snippets, base path = repo root,
   `check_paths = true`). Keep the directive working. Links in README that must

@@ -116,21 +116,23 @@ ocr-tesseract = "parsecraft.backends.ocr.tesseract:factory"
 dev = [
     "pytest>=8.0.0",
     "pytest-cov>=5.0.0",
-    "zensical>=0.0.26",
-    "mkdocs-material>=9.6",
+    "zensical>=0.0.74",
     "mkdocstrings[python]>=0.29",
-    "markdown-exec>=1.8",
+    "markdown-exec>=1.12.6",
     "markdown-callouts>=0.4",
     "ghp-import>=2.1",
     "python-docx>=1.2.0",
     "python-pptx>=1.0.2",
 ]
 
-# mkdocs-material is docs-only, never imported by parsecraft: markdown-exec
-# 1.12.5 resolves its tree-rendering icons from material/templates when
-# material is installed, which unblocks the docs build after Zensical 0.0.74
-# moved its templates into zensical-ui (pc-wl3.1). Drop it when markdown-exec
-# supports the zensical-ui layout.
+# The docs toolchain is the dev group. markdown-exec >= 1.12.6 resolves the
+# tree-rendering icons through the Zensical theme-dir API
+# (zensical.config.get_builtin_theme_dir()), so it reads them from the
+# zensical-ui package where Zensical 0.0.74 moved them; before that it looked
+# for zensical/templates and needed a material package beside it (pc-wl3.1).
+# The zensical floor is the version whose theme-dir API resolves into the
+# zensical-ui package that carries the icons, so the icons path always exists
+# in a fresh environment.
 
 [project.scripts]
 parsecraft = "parsecraft.cli.app:main"
