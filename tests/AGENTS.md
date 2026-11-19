@@ -17,7 +17,8 @@ Repo-level tests that pin project-wide invariants rather than one package stay
 at the `tests/` root (`test_packaging.py`, `test_offline_import.py`,
 `test_template_validation.py`, `test_smoke.py`, `test_example_backend.py`,
 `test_conftest_offline_tripwire.py`, `test_run_tests_wrapper.py`,
-`test_ci_gate_tasks.py`, `test_docs_toolchain.py`) alongside the
+`test_ci_gate_tasks.py`, `test_docs_toolchain.py`, `test_rule9_guard.py`)
+alongside the
 fixtures infrastructure
 tests (`test_document_fixtures.py`, `test_sources_manifest.py`).
 
@@ -113,6 +114,13 @@ basenames may repeat across groups (`cli/test_config.py` vs
   `zensical-ui` package, no material fallback is installed, and the installed
   `markdown-exec` carries the theme API. The failure mode is an import-time
   crash, so the guard is an import, not a rendering.
+- `test_rule9_guard.py` — the rule 9 publish guard (`scripts/rule9_guard.py`):
+  the matcher must catch a denied name in every inflection and must not fire
+  on the generic wording the rewrite produced, and a missing or empty
+  deny-list must fail closed. The tests never write a forbidden name down —
+  the file ships in the sdist — so the behaviour is pinned against a synthetic
+  name, and a residue-budget test fails if any shipped file outside the four
+  recorded in pc-agt carries one.
 - `typing_consumer.py` — type-level consumer contract (checked by `ty`).
 - `test-cache/` — pytest-owned cache dir; scaffolded synthetic documents
   only; self-ignored, never committed. Never written to directly — access it

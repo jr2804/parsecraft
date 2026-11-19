@@ -15,3 +15,28 @@ run = "uv run python scripts/release_check.py"
 [tasks.release-check-intent]
 description = "Same check, but declaring the release IS intended (a milestone push)"
 run = "uv run python scripts/release_check.py --allow-release"
+
+[tasks.board-guard]
+description = "Refuse a board publish that names an external project (rule 9)"
+# NOT part of `mise all`: this reads the live board, which CI has no copy of.
+# It is a pre-publish check, run by hand or from the publish wrapper, and it
+# exits non-zero when the board text carries a forbidden name.
+run = "uv run python scripts/rule9_guard.py"
+
+[tasks.board-publish]
+description = "Publish the bead board, but only when the rule 9 guard finds no forbidden name"
+# The board is published to refs/dolt/data on the public origin, so a bead body
+# is a shipped artifact. This task is the ONLY way to publish it: `.beads/config.yaml`
+# sets `no-push: true`, so a bare `bd dolt push` or `bd sync` skips the push
+# (`push_skipped: true` in the sync report) and this wrapper clears the flag
+# for its own push, after the scan.
+run = "uv run python scripts/rule9_guard.py --publish"
+
+[tasks.source-guard]
+description = "Report the shipped source files that still name an external project (rule 9)"
+# NOT part of `mise all`, and NOT part of the publish gate: the shipped surface
+# still carries the residue pc-8g5 recorded (a dated decision record and three
+# ADRs), so a gate on it would fail every run. This is a report - it exits
+# non-zero while the residue is there - and it names file and line, never the
+# forbidden name, so the report is safe to read in a public repository.
+run = "uv run python scripts/rule9_guard.py --scope sources"

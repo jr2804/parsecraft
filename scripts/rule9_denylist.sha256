@@ -1,0 +1,12 @@
+# Rule 9 deny-list for the bead board (scripts/rule9_guard.py).
+#
+# One entry per forbidden name: the SHA-256 digest of the name, and a label
+# for the report. The name itself is deliberately absent - this file is
+# tracked in a public repository, and a plaintext list would publish the very
+# names the guard keeps out of published artifacts.
+#
+# To add a name: compute `sha256("<name>")` and append the digest with a
+# label. The digest is what the guard compares against, so the name must be
+# lowercased and must match exactly as a whole word in the board text.
+929c745e6801ce89c036d41f5f850c1d00b2a6a5baef109131c59646445fc2a7  consumer-project
+6c6e50419efb9c38c8dbbe7b3efbd0deb3cfad58ab6534bc574096861a0062eb  predecessor-project

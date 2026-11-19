@@ -73,3 +73,20 @@
 
 sync:
     remote: "git+https://github.com/jr2804/parsecraft.git"
+
+# The board is published to refs/dolt/data on the PUBLIC origin, so a bead
+# body is a shipped artifact: a name written into a comment today is public
+# tomorrow, and the archive keeps it (root AGENTS.md rule 9). Publishing
+# therefore goes through the rule 9 guard, which greps the board - current
+# state and full history - and refuses to publish a name.
+#
+# `no-push: true` is what makes that binding rather than advisory: a bare
+# `bd dolt push` or `bd sync` skips the push (the sync report says
+# `push_skipped: true`), so the only way to publish the board is
+#
+#     mise run board-publish
+#
+# which clears the flag for its own push, after the scan. Publish from a
+# clone that predates this setting with `BD_NO_PUSH=false` only after
+# running the guard the same way.
+no-push: true

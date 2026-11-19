@@ -57,3 +57,15 @@ The issue tracker lives in `.beads/` and syncs to `refs/dolt/data` on the
 git origin. A clone has no local database — `bd init --non-interactive
 --init-if-missing` materialises one from the remote's ref. That same command
 rewrites the root `AGENTS.md`; see **Git hooks** in `.agents/TOOLS.md`.
+
+**Publishing the board goes through the rule 9 guard**: `mise run
+board-publish`. `.beads/config.yaml` sets `no-push: true`, so a bare `bd
+dolt push` or `bd sync` skips the push — the board is a published artifact,
+and a name written into a bead body ships with it (root `AGENTS.md` rule 9).
+The guard greps the board (current state and full history) and refuses to
+publish a forbidden name.
+
+**The shipped surface has its own report**: `mise run source-guard` scans
+the tracked files the wheel, the sdist and the docs site are built from, and
+prints file and line — never the forbidden name. It still reports 14 lines
+in four files (`pc-agt`), so it exits non-zero until that residue is gone.
