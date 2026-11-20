@@ -47,6 +47,7 @@ from __future__ import annotations
 import importlib
 from typing import Protocol, runtime_checkable
 
+from parsecraft.backends.docling.host import ensure_engine_importable
 from parsecraft.backends.errors import BackendError, DependencyUnavailableError
 from parsecraft.backends.protocol import (
     BackendCapabilities,
@@ -137,6 +138,11 @@ class DoclingFactory:
     descriptor: BackendDescriptor = DESCRIPTOR
 
     def __call__(self, config: BackendConfig) -> DocumentBackend:
+        # The engine's import can kill the process outright on a host whose
+        # CPU lacks the feature the wheel needs (pc-uvd). The check runs the
+        # import in a CHILD, so the crash happens there and arrives here as a
+        # typed error the executor can route away from.
+        ensure_engine_importable()
         try:
             module = importlib.import_module(_IMPL_MODULE)
         except ImportError as exc:

@@ -55,3 +55,19 @@ class UnsupportedDependencyVersionError(BackendError):
         self.actual = actual
         self.expected = expected
         super().__init__(f"{package}=={actual} does not satisfy the required range {expected!r} — pip install '{package}{expected}'")
+
+
+class UnsupportedHostError(BackendError):
+    """A dependency is installed, but this host cannot run it.
+
+    The sibling of :class:`DependencyUnavailableError` for the case where the
+    extra IS installed and the host still cannot run the engine — a wheel
+    built for a CPU feature this machine does not have (pc-uvd). The message
+    says exactly that, because "is not installed — install the extra" would
+    send an operator to install what they already have.
+    """
+
+    def __init__(self, module: str, reason: str) -> None:
+        self.module = module
+        self.reason = reason
+        super().__init__(f"backend dependency {module!r} cannot run on this host — {reason}")

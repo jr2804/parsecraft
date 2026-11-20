@@ -13,7 +13,13 @@ registration + Python entry points) without editing this package.
 - `protocol.py` — public protocol + request/result/descriptor models.
 - `registry.py` — `BackendRegistry`, `default_registry`,
   `ENTRY_POINT_GROUP`, and the `suffixes()`/`suffixes_for()` projection.
-- `errors.py` — `BackendError` hierarchy incl. recorded `BackendLoadError`.
+- `errors.py` — `BackendError` hierarchy incl. recorded `BackendLoadError`,
+  `DependencyUnavailableError` (the extra is not installed),
+  `UnsupportedDependencyVersionError` (installed, wrong range) and
+  `UnsupportedHostError` (installed, this host cannot run it — a wheel built
+  for a CPU feature the machine lacks; its message must not claim the extra
+  is missing, because that would send an operator to install what they
+  already have).
 - `__init__.py` — curated re-exports (keep `__all__` sorted).
 
 ## Local Contracts

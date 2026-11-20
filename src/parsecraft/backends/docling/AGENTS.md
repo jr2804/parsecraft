@@ -15,6 +15,8 @@ mapping is engine-independent.
 
 - `docling.py` — light factory (`DoclingFactory`), `DOCLING_FORMATS`,
   `DESCRIPTOR`, `DOCLING_BACKEND_VERSION`. Imports no docling code.
+- `host.py` — the host check for the engine's import (a child process; see
+  the contract below). Imports no docling code.
 - `_impl.py` — heavy implementation (`DoclingBackend`, `create`); the only
   module that imports `docling_rs`, `docling_core`, and `pypdfium2`.
 - `__init__.py` — package docstring only (entry point lives in `docling.py`).
@@ -29,6 +31,19 @@ mapping is engine-independent.
   load through `importlib.import_module` at instantiation, never inline
   (`pyreorder` would hoist an inline import to module level and break the
   offline-import gate).
+- **The engine's import is checked in a CHILD process** (pc-uvd): the
+  `docling-rs` wheels carry AVX2 instructions, and on a pre-AVX2 x86-64 host
+  importing the engine terminates the process with SIGILL — an uncatchable
+  signal, so nothing in-process can see it coming and the whole CLI died with
+  exit 132 (measured 2026-11-06 on a Celeron J6413). `host.ensure_engine_importable()`
+  imports the engine in a CHILD and reads its exit status; a SIGILL becomes
+  `UnsupportedHostError`, which the executor turns into a typed pass failure
+  the planner can route away from. The child imports exactly what the parent
+  is about to import, so a child that survives is a promise the parent's own
+  import keeps — a cheaper approximation of the import would not. The verdict
+  is cached for the process (one child per process), an engine that is NOT
+  installed is never probed (the parent's own import reports that better),
+  and a probe that cannot run is never a verdict.
 - **No LibreOffice discovery** (removed pc-wl3.4, 2026-10-31): docling.rs
   parses office formats natively in Rust and ignores
   `DOCLING_LIBREOFFICE_CMD` (verified — a real DOCX converts with the

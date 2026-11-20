@@ -9,6 +9,7 @@ title: Installation
 | Python | 3.13 or 3.14+ | `requires-python = ">=3.13"` — see Supported runtimes |
 | [uv](https://docs.astral.sh/uv/) | current | Dependency and environment manager |
 | [mise](https://mise.jdx.dev/) | current | Runs the project tasks and tool versions |
+| CPU (only for `parsecraft[docling]`) | AVX2 | The `docling-rs` wheels carry AVX2 instructions. On an older x86-64 CPU the engine's import used to die with SIGILL — an uncatchable crash that took the whole process down. The backend now refuses with a typed error naming the requirement instead, so the run fails with a diagnosis instead of vanishing. |
 
 ## Supported runtimes
 
@@ -70,7 +71,8 @@ judge client, the OCR-need classifier, the fast `liteparse` parser,
 `openpyxl` for spreadsheets, and the `pypandoc` wrapper all ship in the core.
 Extras add the heavyweight or licence-isolated engines:
 
-- `parsecraft[docling]` — layout-aware parsing.
+- `parsecraft[docling]` — layout-aware parsing (**needs an AVX2 CPU** — see
+  [Requirements](#requirements)).
 - `parsecraft[pymupdf]` — PyMuPDF extraction for PDF and office documents
   (**AGPL-3.0-or-commercial**).
 - `parsecraft[mineru]` — the native MinerU2.5 VLM backend (Apache-2.0

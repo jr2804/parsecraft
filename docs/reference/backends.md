@@ -341,7 +341,7 @@ install.
 
 | Extra | Availability |
 | ----- | ------------ |
-| `docling` | **No macOS Intel wheel, no free-threaded wheel** — `docling-rs` publishes `cp39-abi3` wheels for macOS ARM64, manylinux aarch64/s390x/x86_64 and Windows x64 only; the sdist builds from source and needs a Rust toolchain. Installs and runs on every CI gate cell. **Needs an AVX2 CPU**: on a pre-AVX2 x86-64 host the engine import dies with SIGILL — an uncatchable crash, not a typed error (measured 2026-11-06 on a Celeron J6413). |
+| `docling` | **No macOS Intel wheel, no free-threaded wheel** — `docling-rs` publishes `cp39-abi3` wheels for macOS ARM64, manylinux aarch64/s390x/x86_64 and Windows x64 only; the sdist builds from source and needs a Rust toolchain. Installs and runs on every CI gate cell. **Needs an AVX2 CPU**: on a pre-AVX2 x86-64 host the engine's import dies with SIGILL — an uncatchable crash. The backend now runs that import in a child process and refuses with a typed error naming the requirement, so the run fails with a diagnosis instead of taking the process down (measured 2026-11-06 on a Celeron J6413; the typed path re-verified on the same host 2026-11-20). |
 | any extra pulling `onnxruntime` | **Free-threaded Linux only** — onnxruntime 1.31.0 publishes `cp314t` wheels for **manylinux only**; no free-threaded macOS/Windows wheel and no sdist, so `uv sync --all-extras` fails there. |
 | `vllm` | Linux/WSL2 only — gated by a `sys_platform != 'win32'` marker. |
 
