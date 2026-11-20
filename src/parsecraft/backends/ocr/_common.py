@@ -39,6 +39,7 @@ from typing import Protocol, cast, runtime_checkable
 
 import pypdfium2 as pdfium
 from packaging.specifiers import SpecifierSet
+from PIL import Image
 
 from parsecraft.assets.downloader import downloader_for
 from parsecraft.assets.manager import AssetManager
@@ -47,6 +48,7 @@ from parsecraft.backends.errors import BackendError, DependencyUnavailableError,
 from parsecraft.backends.ocr._models import RUNTIME_OPTION, TRANSFORMERS_RANGE
 from parsecraft.backends.protocol import (
     AnalysisResult,
+    BackendCapabilities,
     BackendConfig,
     BackendRef,
     BackendResult,
@@ -340,6 +342,7 @@ def convert_pages(
     backend_name: str,
     backend_version: str,
     asset: ModelAssetDescriptor | None,
+    capabilities: BackendCapabilities,
     source: SourceDocument,
     request: ConversionRequest,
     infer_page: Callable[[int, ConversionRequest], str],
@@ -353,6 +356,13 @@ def convert_pages(
     conversion has started. ``max_context_tokens`` is handed through to
     ``infer_page`` as the per-page generation budget (stateless OCR has no
     cross-page context).
+
+    ``capabilities`` carries the MEASURED raster envelope (pc-da0): a page
+    whose raster area does not fit the host's VRAM budget is refused with a
+    typed ``GPU_INSUFFICIENT`` failure instead of being run into an
+    out-of-memory kill. The planner routes away from a refused page, so the
+    refusal is the admission decision — the page goes to a backend that can
+    finish it, and the shipped resolution is never traded away silently.
 
     ``asset`` is ``None`` for a backend that ships no weights: an engine-driven
     backend has no model to attribute a page to, and its provenance is the engine
@@ -445,6 +455,20 @@ def convert_pages(
                 )
             )
             break
+        refusal = _raster_refusal(source, number, capabilities, request.vram_budget_gb)
+        if refusal is not None:
+            failures.append(
+                _failure(
+                    code=FailureCode.GPU_INSUFFICIENT,
+                    backend=backend_name,
+                    backend_version=backend_version,
+                    budget_s=budget_s,
+                    started=started,
+                    detail=refusal,
+                    page_range=PageRange(start=number, end=number),
+                )
+            )
+            continue
         try:
             text = infer_page(number, request)
         except Exception as exc:  # per-page failures are data, never raised
@@ -478,6 +502,33 @@ def convert_pages(
     return _finish(pages, failures)
 
 
+def _raster_refusal(
+    source: SourceDocument,
+    page_number: int,
+    capabilities: BackendCapabilities,
+    vram_budget_gb: float | None,
+) -> str | None:
+    """Why this page does not fit the host's VRAM budget, or ``None`` if it does.
+
+    The message names the three numbers an operator needs: the page's raster
+    area, the area this backend can convert within the budget, and the budget
+    itself. An out-of-memory kill names none of them.
+    """
+    if vram_budget_gb is None:
+        return None
+    budget = raster_pixel_budget(capabilities, vram_budget_gb)
+    if budget is None:
+        return None
+    pixels = page_raster_pixels(source, page_number)
+    if pixels <= budget:
+        return None
+    return (
+        f"page {page_number} needs a {pixels / 1e6:.2f} Mpx raster at {RASTER_DPI} dpi, "
+        f"which exceeds the {budget / 1e6:.2f} Mpx this backend can convert within "
+        f"{vram_budget_gb:g} GiB of VRAM"
+    )
+
+
 def count_pages(source: SourceDocument) -> int:
     """Page count without running the model: images are one page, PDFs defer to the raster engine."""
     payload = source_bytes(source)
@@ -487,32 +538,6 @@ def count_pages(source: SourceDocument) -> int:
         msg = f"unsupported source {source.uri!r}: expected a PDF or a PNG/JPEG/TIFF image"
         raise BackendError(msg)
     return _pdf_page_count(payload)
-
-
-def is_image_payload(payload: bytes) -> bool:
-    """Whether a source is an image the OCR family can read without decoding.
-
-    TIFF is included because it is an image the *engine* reads natively (and
-    Pillow reads it too), so it belongs to the family surface — while
-    ``supported_formats`` still names it per backend, since a declared format is
-    a capability claim, not a family-wide truth.
-    """
-    return payload.startswith(_IMAGE_MAGIC)
-
-
-def source_bytes(source: SourceDocument) -> bytes:
-    """Raw payload: in-memory ``content``, else a local ``file://`` read."""
-    if source.content is not None:
-        return source.content
-    if "://" in source.uri and not source.uri.startswith("file://"):
-        msg = f"source {source.uri!r} must carry in-memory content (only file:// URIs are read from disk)"
-        raise BackendError(msg)
-    path = path_from_file_uri(source.uri) if source.uri.startswith("file://") else Path(source.uri)
-    try:
-        return path.read_bytes()
-    except OSError as exc:
-        msg = f"cannot read source {source.uri!r}: {exc}"
-        raise BackendError(msg) from exc
 
 
 def load_transformers_pipeline(
@@ -769,6 +794,108 @@ def _raster_scale(width_points: float, height_points: float) -> float:
     if width_points <= 0 or height_points <= 0 or requested <= MAX_RASTER_PIXELS:
         return scale
     return scale * sqrt(MAX_RASTER_PIXELS / requested)
+
+
+# ── the measured raster/VRAM envelope (pc-da0) ───────────────────────────────
+
+
+def raster_pixel_budget(capabilities: BackendCapabilities, vram_budget_gb: float | None) -> int | None:
+    """The largest raster AREA this backend may convert within the host's budget.
+
+    ``estimated_vram_gb`` says how big the WEIGHTS are and nothing about what
+    one rasterized page costs to push through the model — which is the number
+    that decides whether a page fits (pc-da0: on an 8 GiB card, four of five
+    OCR backends cannot finish one A4 page at the shipped resolution). The
+    ENVELOPE is that missing half, and it is stated as measurements: the pages
+    a backend converted, and the pages it died on.
+
+    The rule reads those measurements and nothing else. The cost of a page is
+    a property of the PAGE, not of the card: a page that converted on an
+    8 GiB card fits on any bigger card, and a page that died there dies on any
+    smaller one. So a measurement applies to every card of that size or
+    larger (a conversion) or smaller (a failure), and the areas between the
+    two are UNKNOWN — the run that measured them did not measure them, and the
+    cost does not follow a curve the run established: at 200 dpi the model
+    wanted 5.86 GiB and at 300 dpi it wanted 118.03 GiB for 2.25× the pixels,
+    so the allocation crosses the model's own kernel boundaries rather than
+    following a curve. A gap is therefore refused, not guessed.
+
+    ``None`` — no envelope declared, or no budget known — leaves the area cap
+    exactly as it is today.
+    """
+    envelope = capabilities.raster_envelope
+    if envelope is None or vram_budget_gb is None:
+        return None
+    converted: int | None = None
+    failed: int | None = None
+    for point in envelope.points:
+        if point.converted:
+            if point.vram_gb <= vram_budget_gb and (converted is None or point.pixels > converted):
+                converted = point.pixels
+        elif point.vram_gb >= vram_budget_gb and (failed is None or point.pixels < failed):
+            failed = point.pixels
+    limits = [limit for limit in (converted, None if failed is None else failed - 1) if limit is not None]
+    if not limits:
+        return None
+    return max(0, min(limits))
+
+
+def page_raster_pixels(source: SourceDocument, page_number: int) -> int:
+    """The raster AREA of one page, in pixels.
+
+    A PDF page's area is its size in points at :data:`RASTER_DPI`; an image
+    source arrives at its own resolution, so its area is its pixel count. What
+    the model's activation cost follows is the AREA either way.
+    """
+    payload = source_bytes(source)
+    if is_image_payload(payload):
+        return _image_pixels(payload)
+    return _pdf_page_pixels(payload, page_number)
+
+
+def is_image_payload(payload: bytes) -> bool:
+    """Whether a source is an image the OCR family can read without decoding.
+
+    TIFF is included because it is an image the *engine* reads natively (and
+    Pillow reads it too), so it belongs to the family surface — while
+    ``supported_formats`` still names it per backend, since a declared format is
+    a capability claim, not a family-wide truth.
+    """
+    return payload.startswith(_IMAGE_MAGIC)
+
+
+def source_bytes(source: SourceDocument) -> bytes:
+    """Raw payload: in-memory ``content``, else a local ``file://`` read."""
+    if source.content is not None:
+        return source.content
+    if "://" in source.uri and not source.uri.startswith("file://"):
+        msg = f"source {source.uri!r} must carry in-memory content (only file:// URIs are read from disk)"
+        raise BackendError(msg)
+    path = path_from_file_uri(source.uri) if source.uri.startswith("file://") else Path(source.uri)
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        msg = f"cannot read source {source.uri!r}: {exc}"
+        raise BackendError(msg) from exc
+
+
+def _pdf_page_pixels(payload: bytes, page_number: int) -> int:
+    """The raster area of one PDF page at the shipped resolution."""
+    document = _open_pdfium(payload)
+    try:
+        page = document[page_number - 1]
+        width, height = page.get_size()
+    finally:
+        document.close()
+    scale = RASTER_DPI / _POINTS_PER_INCH
+    return int(width * height * scale * scale)
+
+
+def _image_pixels(payload: bytes) -> int:
+    """The pixel count of an image source, read from its header alone."""
+    with Image.open(BytesIO(payload)) as image:
+        width, height = image.size
+    return width * height
 
 
 def _open_pdfium(payload: bytes) -> Pypdfium2Document:

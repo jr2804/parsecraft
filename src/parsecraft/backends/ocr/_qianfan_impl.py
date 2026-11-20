@@ -63,6 +63,7 @@ class _QianfanBackend:
             backend_name=QIANFAN.name,
             backend_version=OCR_BACKEND_VERSION,
             asset=QIANFAN_ASSET,
+            capabilities=QIANFAN_CAPABILITIES,
             source=request.source,
             request=request,
             infer_page=_infer,

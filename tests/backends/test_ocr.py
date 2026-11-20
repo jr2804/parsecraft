@@ -1095,21 +1095,6 @@ def test_convert_passes_the_context_budget_to_inference(pdfium: _Pypdfium2Stub) 
     assert result.failures == []
 
 
-def _convert(
-    source: SourceDocument,
-    request: ConversionRequest,
-    infer_page: Callable[[int, ConversionRequest], str],
-) -> BackendResult:
-    return _common.convert_pages(
-        backend_name="ocr-test",
-        backend_version="9.9.9",
-        asset=_models.OVIS_ASSET,
-        source=source,
-        request=request,
-        infer_page=infer_page,
-    )
-
-
 # ── _common: optional dependencies and runtimes ─────────────────────────────────
 
 
@@ -1735,6 +1720,178 @@ def pil(monkeypatch: pytest.MonkeyPatch) -> _PilImageStub:
     return image_module
 
 
+# ── _common: the measured raster/VRAM envelope (pc-da0) ─────────────────────────
+
+
+def test_a_backend_without_an_envelope_keeps_todays_behaviour() -> None:
+    """No measurement, no admission change: the area cap stays the one of today."""
+    assert _common.raster_pixel_budget(_models.TESSERACT_CAPABILITIES, 8.0) is None
+    assert _common.raster_pixel_budget(_models.UNLIMITED_CAPABILITIES, 8.0) is None
+
+
+def test_a_backend_without_a_budget_keeps_todays_behaviour() -> None:
+    """No budget known (no usable GPU) means no claim about what fits."""
+    assert _common.raster_pixel_budget(_models.TELE_CAPABILITIES, None) is None
+
+
+def test_the_cap_is_the_largest_measured_conversion() -> None:
+    """A page the backend converted on that card is a page it may be given."""
+    assert _common.raster_pixel_budget(_models.TELE_CAPABILITIES, 8.0) == _models.A4_AT_150_DPI_CONVERTED
+    assert _common.raster_pixel_budget(_models.QIANFAN_CAPABILITIES, 8.0) == _models.A4_AT_300_DPI_CONVERTED
+
+
+def test_a_measurement_carries_to_a_bigger_card() -> None:
+    """The cost belongs to the PAGE, not to the card: a bigger card fits it too."""
+    assert _common.raster_pixel_budget(_models.TELE_CAPABILITIES, 24.0) == _models.A4_AT_150_DPI_CONVERTED
+    assert _common.raster_pixel_budget(_models.QIANFAN_CAPABILITIES, 24.0) == _models.A4_AT_300_DPI_CONVERTED
+
+
+def test_a_failure_carries_to_a_smaller_card() -> None:
+    """A page that died on an 8 GiB card dies on a smaller one too."""
+    assert _common.raster_pixel_budget(_models.OVIS_CAPABILITIES, 6.0) == _models.LETTER_AT_300_DPI_FAILED - 1
+
+
+def test_a_failure_does_not_carry_to_a_bigger_card() -> None:
+    """A page that died there may fit on a bigger card, so it is not refused."""
+    assert _common.raster_pixel_budget(_models.OVIS_CAPABILITIES, 24.0) is None
+
+
+def test_the_gap_between_two_measurements_is_refused() -> None:
+    """150 dpi converted and 200 dpi died: the area between them is unknown.
+
+    The cost does not follow a curve the run established — 2.25× the pixels
+    wanted 20× the allocation — so a gap is refused rather than guessed.
+    """
+    cap = _common.raster_pixel_budget(_models.TELE_CAPABILITIES, 8.0)
+    assert cap is not None
+    assert cap < _models.A4_AT_200_DPI_FAILED
+
+
+def test_a_backend_without_an_envelope_is_never_refused(pdfium: _Pypdfium2Stub) -> None:
+    """Tesseract declares no envelope: the host's budget changes nothing for it."""
+    pdfium.page_count = 1
+    request = _request(_PDF_SOURCE, vram_budget_gb=8.0)
+    result = _common.convert_pages(
+        backend_name="ocr-tesseract",
+        backend_version="9.9.9",
+        asset=None,
+        capabilities=_models.TESSERACT_CAPABILITIES,
+        source=_PDF_SOURCE,
+        request=request,
+        infer_page=lambda _number, _request: "text",
+    )
+
+    assert len(result.pages) == 1
+    assert result.failures == []
+
+
+def test_a_page_is_measured_by_its_raster_area(pdfium: _Pypdfium2Stub) -> None:
+    """A4 at the shipped 300 dpi: the area the model's cost follows."""
+    assert _common.page_raster_pixels(_PDF_SOURCE, 1) == 8_700_640
+
+
+def test_an_image_source_is_measured_by_its_own_pixels() -> None:
+    """An image arrives at its own resolution: its pixel count is the area."""
+    image = Image.new("RGB", (1000, 2000))
+    buffer = BytesIO()
+    image.save(buffer, "PNG")
+    source = SourceDocument(uri="file:///scan.png", content=buffer.getvalue())
+
+    assert _common.page_raster_pixels(source, 1) == 2_000_000
+
+
+def test_a_page_over_the_cap_is_refused_with_a_typed_failure(pdfium: _Pypdfium2Stub) -> None:
+    """The out-of-memory kill becomes a typed failure the planner can route away from."""
+    pdfium.page_count = 1
+    result = _convert(_PDF_SOURCE, _request(_PDF_SOURCE, vram_budget_gb=8.0), lambda _number, _request: "text")
+
+    assert result.pages == []
+    assert [failure.code for failure in result.failures] == [FailureCode.GPU_INSUFFICIENT]
+
+
+def test_a_refused_page_is_never_inferred(pdfium: _Pypdfium2Stub) -> None:
+    """Refusing a page is what saves the minutes: nothing runs on it."""
+    pdfium.page_count = 1
+    inferred: list[int] = []
+
+    def _infer(number: int, _request: ConversionRequest) -> str:
+        inferred.append(number)
+        return "text"
+
+    _convert(_PDF_SOURCE, _request(_PDF_SOURCE, vram_budget_gb=8.0), _infer)
+
+    assert inferred == []
+
+
+def test_the_refusal_names_the_three_numbers(pdfium: _Pypdfium2Stub) -> None:
+    """An out-of-memory kill names none of them; the refusal names all three."""
+    pdfium.page_count = 1
+    result = _convert(_PDF_SOURCE, _request(_PDF_SOURCE, vram_budget_gb=8.0), lambda _number, _request: "text")
+
+    detail = result.failures[0].detail
+    assert "8.70 Mpx" in detail
+    assert "8.41 Mpx" in detail
+    assert "8 GiB" in detail
+
+
+def test_a_page_inside_the_cap_is_converted(pdfium: _Pypdfium2Stub) -> None:
+    """The admission is a page's business, not the backend's: a small page goes through."""
+    pdfium.page_count = 1
+    pdfium.page_size = (595.276 / 2, 841.89 / 2)
+    result = _convert(_PDF_SOURCE, _request(_PDF_SOURCE, vram_budget_gb=8.0), lambda _number, _request: "text")
+
+    assert len(result.pages) == 1
+    assert result.failures == []
+
+
+def _convert(
+    source: SourceDocument,
+    request: ConversionRequest,
+    infer_page: Callable[[int, ConversionRequest], str],
+) -> BackendResult:
+    return _common.convert_pages(
+        backend_name="ocr-test",
+        backend_version="9.9.9",
+        asset=_models.OVIS_ASSET,
+        capabilities=_models.OVIS_CAPABILITIES,
+        source=source,
+        request=request,
+        infer_page=infer_page,
+    )
+
+
+def test_the_same_page_is_admitted_at_150_dpi_and_refused_at_300(pdfium: _Pypdfium2Stub) -> None:
+    """The measurement decides: the page tele converted is the page it may be given.
+
+    Half the page size in each dimension is the A4 page at 150 dpi — the
+    measurement that produced tele's cap. At the shipped 300 dpi the same
+    page is four times the area, and the run measured that as a 118 GiB
+    allocation.
+    """
+
+    def _convert_tele() -> BackendResult:
+        return _common.convert_pages(
+            backend_name="ocr-tele",
+            backend_version="9.9.9",
+            asset=_models.TELE_ASSET,
+            capabilities=_models.TELE_CAPABILITIES,
+            source=_PDF_SOURCE,
+            request=_request(_PDF_SOURCE, vram_budget_gb=8.0),
+            infer_page=lambda _number, _request: "text",
+        )
+
+    pdfium.page_count = 1
+    pdfium.page_size = (595.276 / 2, 841.89 / 2)
+    at_150 = _convert_tele()
+    assert len(at_150.pages) == 1
+    assert at_150.failures == []
+
+    pdfium.page_size = (595.276, 841.89)
+    at_300 = _convert_tele()
+    assert at_300.pages == []
+    assert [failure.code for failure in at_300.failures] == [FailureCode.GPU_INSUFFICIENT]
+
+
 # ── Fixtures ────────────────────────────────────────────────────────────────────
 
 
@@ -1760,6 +1917,7 @@ def _request(
     cancellation: Callable[[], bool] | None = None,
     max_output_chars: int | None = None,
     max_context_tokens: int | None = None,
+    vram_budget_gb: float | None = None,
 ) -> ConversionRequest:
     bounds = PageRange(start=page_range[0], end=page_range[1]) if page_range is not None else None
     return ConversionRequest(
@@ -1769,6 +1927,7 @@ def _request(
         cancellation=cancellation,
         max_output_chars=max_output_chars,
         max_context_tokens=max_context_tokens,
+        vram_budget_gb=vram_budget_gb,
     )
 
 

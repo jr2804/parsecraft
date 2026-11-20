@@ -186,6 +186,26 @@ def test_single_page_document_uses_whole_document_request(monkeypatch: pytest.Mo
     assert calls[0].page_range is None
 
 
+def test_execute_threads_the_vram_budget_to_every_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The host's VRAM budget reaches the backend: a page is admitted against it (pc-da0)."""
+    registry = make_registry(monkeypatch)
+    calls = add_stub(registry, make_descriptor("native-a"))
+
+    execute(make_analysis(1), registry, make_constraints(vram_budget_gb=8.0), make_source(), produced_at=PRODUCED)
+
+    assert calls[0].vram_budget_gb == 8.0
+
+
+def test_a_host_without_a_usable_gpu_states_no_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No budget known is ``None``, not a zero that reads as a budget of nothing."""
+    registry = make_registry(monkeypatch)
+    calls = add_stub(registry, make_descriptor("native-a"))
+
+    execute(make_analysis(1), registry, make_constraints(vram_budget_gb=0.0), make_source(), produced_at=PRODUCED)
+
+    assert calls[0].vram_budget_gb is None
+
+
 # ── fallbacks ──────────────────────────────────────────────────────────────
 
 
@@ -1746,7 +1766,9 @@ def test_execute_without_options_builds_todays_request(monkeypatch: pytest.Monke
     execute(make_analysis(1), registry, make_constraints(), source, produced_at=PRODUCED)
     (request,) = calls
     assert request.page_range is None
-    assert request.model_dump() == ConversionRequest(source=source, page_range=None).model_dump()
+    # The VRAM budget is a HOST fact, executor-owned like the source and the
+    # page range: a backend admits a page against it (pc-da0).
+    assert request.model_dump() == ConversionRequest(source=source, page_range=None, vram_budget_gb=8.0).model_dump()
 
 
 def test_execute_without_options_keeps_group_page_range(monkeypatch: pytest.MonkeyPatch) -> None:

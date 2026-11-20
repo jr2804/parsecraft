@@ -123,6 +123,7 @@ class _UnlimitedBackend:
             backend_name=UNLIMITED.name,
             backend_version=OCR_BACKEND_VERSION,
             asset=UNLIMITED_ASSET,
+            capabilities=UNLIMITED_CAPABILITIES,
             source=request.source,
             request=request,
             infer_page=_infer,

@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from parsecraft.backends.ocr._models import MEASURED_VRAM_GB as _MEASURED_VRAM_GB
 from parsecraft.backends.ocr.ovis import factory as ovis_factory
 from parsecraft.backends.ocr.qianfan import factory as qianfan_factory
 from parsecraft.backends.ocr.surya import factory as surya_factory
@@ -39,7 +40,7 @@ from parsecraft.backends.protocol import (
     DocumentBackend,
     SourceDocument,
 )
-from parsecraft.ir.models import PageRange
+from parsecraft.ir.models import FailureCode, PageRange
 
 #: (backend name, light factory, required transformers major — from pc-5gf runs).
 _GPU_CASES: tuple[tuple[str, Callable[[BackendConfig], DocumentBackend], int], ...] = (
@@ -61,6 +62,16 @@ _MAX_NEW_TOKENS: dict[str, int] = {
     "ocr-qianfan": 64,
     "ocr-unlimited": 700,
 }
+
+
+#: The backends whose measured envelope refuses a full-resolution page on a
+#: card the size of the measured one (pc-da0): they must say so with a typed
+#: failure, not with an out-of-memory kill.
+_ENVELOPE_REFUSING = ("ocr-ovis", "ocr-surya", "ocr-tele")
+
+#: The typed failures a refusal may carry. Both are routable: the executor
+#: moves to the next candidate on either.
+_TYPED_FAILURES = (FailureCode.GPU_INSUFFICIENT, FailureCode.BACKEND_ERROR)
 
 pytestmark = pytest.mark.gpu
 
@@ -112,6 +123,53 @@ def test_adapter_converts_a_real_page_on_gpu(
     print(f"{name}: {len(content)} chars; VRAM peak {torch.cuda.max_memory_allocated() // 2**20} MiB on {gpu_report}")
 
 
+@pytest.mark.parametrize(("name", "factory", "required_major"), _GPU_CASES)
+def test_a_real_page_at_the_shipped_resolution_either_converts_or_fails_typed(
+    name: str,
+    factory: Callable[[BackendConfig], DocumentBackend],
+    required_major: int,
+    gpu_report: str,
+    real_page_pdf: bytes,
+) -> None:
+    """pc-da0: a real page at the shipped 300 dpi raster converts or fails TYPED.
+
+    The out-of-memory kill of the 2026-10-31 run is not an acceptable
+    outcome: a backend that cannot finish the page within the host's VRAM
+    budget says so with a typed failure, which the planner routes away from,
+    and the run ends with a page or with a diagnosis — never with a dead
+    process and a stack trace.
+    """
+    if _installed_transformers_major() != required_major:
+        pytest.skip(f"{name} is verified on transformers {required_major}.x")
+    torch = importlib.import_module("torch")
+    budget_gb = torch.cuda.get_device_properties(0).total_memory / 2**30
+    options = {"max_pages_per_call": 1} if name == "ocr-unlimited" else {}
+    backend = factory(BackendConfig(name=name, options=options))
+    source = SourceDocument(uri="file:///gpu-page.pdf", content=real_page_pdf)
+
+    result = backend.convert(
+        ConversionRequest(
+            source=source,
+            page_range=PageRange(start=1, end=1),
+            max_context_tokens=_MAX_NEW_TOKENS[name],
+            vram_budget_gb=budget_gb,
+        )
+    )
+
+    codes = {failure.code for failure in result.failures}
+    assert codes <= set(_TYPED_FAILURES), f"{name} failed with an untyped failure: {[(f.code, f.detail) for f in result.failures]}"
+    if codes:
+        assert not result.pages, f"{name} reported a failure and a page at the same time"
+    else:
+        assert [page.page_number for page in result.pages] == [1]
+        assert result.pages[0].blocks[0].content.strip()
+    if budget_gb <= _MEASURED_VRAM_GB and name in _ENVELOPE_REFUSING:
+        # The envelope says this page does not fit this card: the refusal is
+        # the admission decision, and it must arrive before the model runs.
+        assert codes == {FailureCode.GPU_INSUFFICIENT}, f"{name} was admitted to a page it cannot finish: {codes}"
+    print(f"{name}: {len(result.pages)} pages, failures {sorted(code.value for code in codes)}, budget {budget_gb:.2f} GiB on {gpu_report}")
+
+
 def _installed_transformers_major() -> int:
     """Major version of transformers in THIS environment (metadata only, no import)."""
     return int(importlib.metadata.version("transformers").split(".", 1)[0])
@@ -139,3 +197,14 @@ def real_page_png() -> bytes:
         return document.load_page(0).get_pixmap(dpi=150).tobytes("png")
     finally:
         document.close()
+
+
+@pytest.fixture(scope="module")
+def real_page_pdf() -> bytes:
+    """The first PDF in tests/downloads, whole: the page is rasterized by the
+    backend at the shipped resolution, which is what the admission is about.
+    """
+    pdfs = sorted(Path("tests/downloads").glob("*.pdf"))
+    if not pdfs:
+        pytest.skip("no PDF in tests/downloads — see tests/fixtures/sources.toml for the local step")
+    return pdfs[0].read_bytes()

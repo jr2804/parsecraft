@@ -158,7 +158,16 @@ def execute(
     trace: list[TraceEntry] = []
     groups: list[PageGroup] = []
     for group_routes in _group_pages(plan.pages, registry):
-        group_pages, group_trace, group = _execute_group(group_routes, registry, source, analysis, constraints.offline, constraints.backend_options, options)
+        group_pages, group_trace, group = _execute_group(
+            group_routes,
+            registry,
+            source,
+            analysis,
+            constraints.offline,
+            constraints.backend_options,
+            options,
+            constraints.vram_budget_gb,
+        )
         pages.extend(group_pages)
         trace.extend(group_trace)
         groups.append(group)
@@ -471,6 +480,7 @@ def _execute_group(
     offline: bool = False,
     backend_options: Mapping[str, Mapping[str, str | int | float | bool]] | None = None,
     options: RequestOptions | None = None,
+    vram_budget_gb: float = 0.0,
 ) -> tuple[list[PageResult], list[TraceEntry], PageGroup]:
     request_options = options if options is not None else RequestOptions()
     page_numbers = [route.page_number for route in routes]
@@ -508,7 +518,20 @@ def _execute_group(
             # no ConversionRequest twin must surface, not vanish (enforced via
             # extra="forbid" on the protocol — pc-2 follow-up, forbidden file
             # for this branch).
-            result = backend.convert(ConversionRequest(source=source, page_range=page_range, **request_options.model_dump()))
+            result = backend.convert(
+                ConversionRequest(
+                    source=source,
+                    page_range=page_range,
+                    # The host's VRAM budget (a routing fact, not a caller
+                    # preference): a backend with a measured raster envelope
+                    # admits a page against it (pc-da0). 0.0 means "no usable
+                    # GPU", which is "no budget known" — the request then says
+                    # so with None rather than with a zero that reads as a
+                    # budget of nothing.
+                    vram_budget_gb=vram_budget_gb if vram_budget_gb > 0 else None,
+                    **request_options.model_dump(),
+                )
+            )
         except BackendError as exc:
             failure, elapsed = _exception_failure(name, version, pass_kind, exc, started)
             attempts.append(PassAttempt(backend=name, status=PassStatus.FAILED, failure=failure))

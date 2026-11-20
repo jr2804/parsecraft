@@ -16,6 +16,8 @@ from parsecraft.backends.protocol import (
     BackendCapabilities,
     ModelAssetDescriptor,
     ModelSource,
+    RasterEnvelope,
+    RasterPoint,
 )
 
 #: Shared backend version for the whole OCR family (adapter code, not model).
@@ -276,6 +278,77 @@ MAX_PAGES_OPTION = "max_pages_per_call"
 UNLIMITED_OPTION_KEYS: tuple[str, ...] = (*OCR_OPTION_KEYS, MAX_PAGES_OPTION)
 
 
+# ── the measured raster envelope (pc-da0) ────────────────────────────────────
+
+#: The card every point below was measured on: an RTX 2070 with 8.00 GiB
+#: reported by ``nvidia-smi`` ("GPU 0 has a total capacity of 8.00 GiB" in the
+#: run's own failure messages).
+MEASURED_VRAM_GB = 8.0
+
+#: The raster AREA of one corpus page, in pixels at the shipped
+#: :data:`~parsecraft.backends.ocr._common.RASTER_DPI` (300).
+#:
+#: A US Letter page is 612×792 pt, which the raster engine renders as
+#: 2550×3301 px = 8 417 550 px. An A4 page is 595.28×841.89 pt, which renders
+#: as 2480–2481×3508–3509 px ≈ 8.70 Mpx.
+#:
+#: The declared numbers are rounded to a 10 000 px step, and in the direction
+#: that is safe for their role: a CONVERTED point rounds UP (the page it
+#: measured stays admissible — a page a tenth of a percent larger is far
+#: inside the model's own grid rounding), a FAILED point rounds DOWN (the page
+#: it died on stays refused). The exact pixel count of a page depends on the
+#: PDF's own MediaBox, which the corpus documents are not free to pin down.
+A4_AT_300_DPI_CONVERTED = 8_710_000
+LETTER_AT_300_DPI_CONVERTED = 8_420_000
+A4_AT_150_DPI_CONVERTED = 2_180_000
+A4_AT_300_DPI_FAILED = 8_700_000
+LETTER_AT_300_DPI_FAILED = 8_410_000
+A4_AT_200_DPI_FAILED = 3_860_000
+
+#: TeleOCR on the 8.00 GiB card: the corpus A4 page converts at 150 dpi (351 s
+#: at 100 dpi, 408 s at 150 dpi) and dies at 200 dpi ("Tried to allocate
+#: 5.86 GiB") and at the shipped 300 dpi ("Tried to allocate 118.03 GiB").
+#: The 150 dpi point is what bounds the pages this backend may be given: the
+#: gap between 150 and 200 dpi is unmeasured, and the admission rule refuses
+#: inside a gap rather than guessing which side of it a page falls on.
+TELE_ENVELOPE = RasterEnvelope(
+    points=(
+        RasterPoint(vram_gb=MEASURED_VRAM_GB, pixels=A4_AT_150_DPI_CONVERTED, converted=True),
+        RasterPoint(vram_gb=MEASURED_VRAM_GB, pixels=A4_AT_200_DPI_FAILED, converted=False),
+        RasterPoint(vram_gb=MEASURED_VRAM_GB, pixels=A4_AT_300_DPI_FAILED, converted=False),
+    )
+)
+
+#: OvisOCR2 and Surya on the same card and the same pages: both die on the
+#: first allocation of the run ("Tried to allocate 52.66 GiB" on an A4 page,
+#: 48.56 GiB on a Letter page). Neither has a measured CONVERSION on this
+#: card, so the envelope states the failure only: pages that big are refused,
+#: and smaller pages keep today's behaviour.
+OVIS_ENVELOPE = RasterEnvelope(
+    points=(
+        RasterPoint(vram_gb=MEASURED_VRAM_GB, pixels=LETTER_AT_300_DPI_FAILED, converted=False),
+        RasterPoint(vram_gb=MEASURED_VRAM_GB, pixels=A4_AT_300_DPI_FAILED, converted=False),
+    )
+)
+
+#: Qianfan is the one model that finished the corpus at the shipped
+#: resolution on this card (two pages per fixture, 689–939 s), so its envelope
+#: is a CONVERTED point at the A4 area — the pages it is given may be as large
+#: as the ones it is measured to convert.
+QIANFAN_ENVELOPE = RasterEnvelope(
+    points=(
+        RasterPoint(vram_gb=MEASURED_VRAM_GB, pixels=A4_AT_300_DPI_CONVERTED, converted=True),
+        RasterPoint(vram_gb=MEASURED_VRAM_GB, pixels=LETTER_AT_300_DPI_CONVERTED, converted=True),
+    )
+)
+
+#: Unlimited-OCR has NO envelope: on this card it did not run out of memory,
+#: it failed to produce page segments ("infer_multi returned 0 page segments")
+#: and then failed on an offloaded weight ("Cannot copy out of meta tensor").
+#: That is not a measurement of what a page costs, so it is not declared as
+#: one.
+
+
 def ocr_capabilities(
     *,
     asset: ModelAssetDescriptor | None,
@@ -288,6 +361,7 @@ def ocr_capabilities(
     supported_formats: tuple[str, ...] = OCR_FORMATS,
     required_engine: str | None = None,
     accepted_options: tuple[str, ...] = OCR_OPTION_KEYS,
+    raster_envelope: RasterEnvelope | None = None,
 ) -> BackendCapabilities:
     """Build the capability record shared by a factory descriptor and its backend.
 
@@ -304,6 +378,11 @@ def ocr_capabilities(
     because a **base** backend declares none of them: it lives in the default
     install, so it has no extra to gate on and no weights to place on a GPU.
     ``required_engine`` is the ADR-0008 decision 13 seam for an external binary.
+
+    ``raster_envelope`` is the MEASURED half of the resource story (pc-da0):
+    what a page costs to push through the model, as the pages a backend
+    converted and the pages it died on. Without it the declared VRAM says how
+    big the weights are and nothing about what a page costs.
     """
     return BackendCapabilities(
         supported_formats=list(supported_formats),
@@ -311,6 +390,7 @@ def ocr_capabilities(
         supports_multi_page=supports_multi_page,
         gpu_requirement=gpu_requirement,
         estimated_vram_gb=estimated_vram_gb,
+        raster_envelope=raster_envelope,
         optional_dependency_group=optional_dependency_group,
         convert_extra=convert_extra,
         model_asset=asset,
@@ -326,6 +406,7 @@ OVIS_CAPABILITIES = ocr_capabilities(
     convert_extra=OVIS.extra,
     supports_multi_page=False,
     estimated_vram_gb=OVIS.vram_gb,
+    raster_envelope=OVIS_ENVELOPE,
 )
 
 TELE_CAPABILITIES = ocr_capabilities(
@@ -334,6 +415,7 @@ TELE_CAPABILITIES = ocr_capabilities(
     convert_extra=TELE.extra,
     supports_multi_page=False,
     estimated_vram_gb=TELE.vram_gb,
+    raster_envelope=TELE_ENVELOPE,
     # TeleOCR's HF card declares exactly zh + en (cardData.language, 2026-09-27):
     languages=("zh", "en"),
 )
@@ -353,6 +435,7 @@ QIANFAN_CAPABILITIES = ocr_capabilities(
     convert_extra=QIANFAN.extra,
     supports_multi_page=False,
     estimated_vram_gb=QIANFAN.vram_gb,
+    raster_envelope=QIANFAN_ENVELOPE,
 )
 
 SURYA_CAPABILITIES = ocr_capabilities(
@@ -361,6 +444,9 @@ SURYA_CAPABILITIES = ocr_capabilities(
     convert_extra=SURYA.extra,
     supports_multi_page=False,
     estimated_vram_gb=SURYA.vram_gb,
+    # The same measurements as ovis: the two share a vision tower and the
+    # same allocation size in the run (52.66 GiB on an A4 page).
+    raster_envelope=OVIS_ENVELOPE,
     # Surya 2.5's card reports 91 languages (74.9% overall pass rate, 2026-10-25):
     # a "multilingual" card stays language-agnostic on purpose — an empty tuple is
     # never excluded by a language request, the fail-safe direction (see the

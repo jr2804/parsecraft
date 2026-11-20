@@ -68,6 +68,7 @@ class _SuryaBackend:
             backend_name=SURYA.name,
             backend_version=OCR_BACKEND_VERSION,
             asset=SURYA_ASSET,
+            capabilities=SURYA_CAPABILITIES,
             source=request.source,
             request=request,
             infer_page=_infer,

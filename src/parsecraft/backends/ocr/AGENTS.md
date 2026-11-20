@@ -41,6 +41,21 @@ scanned pages and page images, which no native backend can read.
   fact, and it is a memory guard, not a routing decision.
   `tests/backends/test_ocr.py` pins the true rendered pixels of A4 against the
   **real** engine, so an engine swap cannot silently change the resolution.
+- **The admission is per (backend, page), and it is measured.** `estimated_vram_gb`
+  says how big the WEIGHTS are; it says nothing about what one rasterized page
+  costs to push through the model — the number that decides whether a page
+  fits (pc-da0: on an 8 GiB card, four of the five backends cannot finish one
+  A4 page at the shipped resolution, and the router admitted all four because
+  it compared weights against a card). `BackendCapabilities.raster_envelope`
+  carries the missing half as MEASUREMENTS — the pages a backend converted and
+  the pages it died on — and `convert_pages` refuses a page over that envelope
+  with a typed `GPU_INSUFFICIENT` failure before the page is rasterized, so the
+  planner routes it to a backend that can finish it. The envelope is never a
+  curve: the cost crosses the models' own kernel boundaries (2.25× the pixels
+  wanted 20× the allocation in the measured run), so the area between two
+  measurements is refused rather than guessed. A backend with no envelope
+  declared keeps today's behaviour, and a page nobody measured stays a page
+  nobody measured.
 - **Changing the resolution is gated on a MEASUREMENT, never on an argument.**
   The 300 dpi default is what four of the five OCR backends cannot finish on an
   8 GiB card (pc-da0), so lowering it is the obvious fix - and lowering it

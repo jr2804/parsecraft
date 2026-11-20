@@ -96,7 +96,10 @@ class DeterministicJudge(RoutingJudge):
     the declared model size stands in for strength; it is a real if crude
     signal, not a benchmark. An undeclared size sorts last in *both*
     directions: unknown strength is not zero strength, and inventing a score
-    for it would be worse than admitting we have none.
+    for it would be worse than admitting we have none. The declared size is
+    the WEIGHTS, and it is the admission's only budget term: what a page costs
+    to run is a separate, measured fact (``capabilities.raster_envelope``,
+    pc-da0), and the two never stand in for each other.
 
     Preference never reorders across families: for ``Intent.NATIVE`` a
     native-capable candidate stays ahead of every OCR one however large that

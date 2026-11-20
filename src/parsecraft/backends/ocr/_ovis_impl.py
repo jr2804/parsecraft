@@ -68,6 +68,7 @@ class _OvisBackend:
             backend_name=OVIS.name,
             backend_version=OCR_BACKEND_VERSION,
             asset=OVIS_ASSET,
+            capabilities=OVIS_CAPABILITIES,
             source=request.source,
             request=request,
             infer_page=_infer,

@@ -161,6 +161,7 @@ class TesseractBackend:
             backend_name=self.name,
             backend_version=OCR_BACKEND_VERSION,
             asset=None,
+            capabilities=TESSERACT_CAPABILITIES,
             source=request.source,
             request=request,
             infer_page=infer_page,

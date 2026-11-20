@@ -82,6 +82,41 @@ class ModelAssetDescriptor(BaseModel):
     model_source: ModelSource = ModelSource.HUGGINGFACE
 
 
+class RasterPoint(BaseModel):
+    """One MEASURED point of a backend's raster/VRAM envelope (pc-da0).
+
+    A point is a fact about a real run on a real card, never a prediction:
+
+    - ``vram_gb`` — the VRAM budget of that run.
+    - ``pixels`` — the raster AREA of the page it ran on, in pixels.
+    - ``converted`` — whether the run converted the page or died on it.
+    """
+
+    vram_gb: float = Field(gt=0)
+    pixels: int = Field(gt=0)
+    converted: bool = True
+
+
+class RasterEnvelope(BaseModel):
+    """The measured raster/VRAM envelope of one backend family (pc-da0).
+
+    ``estimated_vram_gb`` says how big the WEIGHTS are; it says nothing about
+    what one rasterized page costs to run through the model, and that is the
+    number that decides whether a page fits (pc-da0: four of five OCR backends
+    cannot finish one A4 page at the shipped resolution on an 8 GiB card).
+
+    The envelope is the missing half, stated as measurements: the pages a
+    backend converted, and the pages it died on. From those points the OCR
+    family derives the largest raster that fits a given budget, and a backend
+    is not admitted to a page beyond it.
+
+    An empty envelope means "no activation model declared" — the area cap
+    stays exactly as it is today.
+    """
+
+    points: tuple[RasterPoint, ...] = ()
+
+
 class BackendCapabilities(BaseModel):
     """Static, import-free facts about a backend."""
 
@@ -98,6 +133,12 @@ class BackendCapabilities(BaseModel):
     #: backend stays eligible either way, because a slow answer beats none.
     gpu_requirement: float = Field(default=GPU_NOT_NEEDED, ge=0.0, le=1.0)
     estimated_vram_gb: float | None = Field(default=None, ge=0)
+    #: The measured raster/VRAM envelope of this backend family: what a page
+    #: costs to run through the model, stated as measurements rather than as a
+    #: number of weights. ``None`` (the default) means the backend declares no
+    #: activation model, and the raster area cap stays exactly as it is today
+    #: (pc-da0).
+    raster_envelope: RasterEnvelope | None = None
     optional_dependency_group: str | None = None
 
     #: True when ``analyze()`` delegates to this backend's own library instead of
@@ -192,6 +233,12 @@ class ConversionRequest(BaseModel):
     cancellation: Callable[[], bool] | None = None
     max_output_chars: int | None = Field(default=None, gt=0)
     max_context_tokens: int | None = Field(default=None, gt=0)
+    #: The VRAM budget of the card this run may use, in GiB. The executor owns
+    #: it (a host fact, like ``source`` and ``page_range`` — never a caller
+    #: preference), and it is what a backend with a measured raster envelope
+    #: admits a page against (pc-da0). ``None`` means "no budget known": the
+    #: backend then keeps today's behaviour.
+    vram_budget_gb: float | None = Field(default=None, gt=0)
 
 
 class BackendRef(BaseModel):

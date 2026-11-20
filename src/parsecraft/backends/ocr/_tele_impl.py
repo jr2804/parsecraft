@@ -68,6 +68,7 @@ class _TeleBackend:
             backend_name=TELE.name,
             backend_version=OCR_BACKEND_VERSION,
             asset=TELE_ASSET,
+            capabilities=TELE_CAPABILITIES,
             source=request.source,
             request=request,
             infer_page=_infer,

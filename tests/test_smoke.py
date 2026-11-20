@@ -283,6 +283,7 @@ def test_backends_json_capability_schema_is_exact(monkeypatch: pytest.MonkeyPatc
         "supports_multi_page",
         "gpu_requirement",
         "estimated_vram_gb",
+        "raster_envelope",
         "optional_dependency_group",
         "convert_extra",
         "delegated_analysis",

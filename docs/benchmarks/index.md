@@ -379,6 +379,42 @@ Cross-host reading is forbidden by construction: this host is an RTX 2070 8 GB
 and the 2026-09-28 table is an A2000 8 GB, in two different virtual
 environments. Compare rows **within** this table only.
 
+## The admission after that run (pc-da0)
+
+The table above says what a page costs; it did not say which backend may be
+*given* which page. The router compared `estimated_vram_gb` — the size of the
+**weights** — against the card, so all five backends were admitted onto an
+8 GiB card and four of them died on the first page. The missing dimension is
+per (backend, page), and the run above already measures it.
+
+Each OCR backend now declares a **raster envelope**: the pages it converted
+and the pages it died on, with the card they were measured on. A page over the
+envelope is refused before it is rasterized, with a typed `gpu_insufficient`
+failure that names the three numbers — the page's raster area, the area the
+backend can convert, and the budget. The planner routes the page to a backend
+that can finish it; the shipped 300 dpi raster is never traded away silently.
+
+What the envelope deliberately is **not** is a curve. The cost of a page
+crosses the models' own kernel boundaries: the same tele run wanted 5.86 GiB
+at 200 dpi and 118.03 GiB at 300 dpi for 2.25× the pixels, so no fitted law
+deserves to be trusted between two measurements. The area between two
+measurements is therefore refused rather than guessed — for tele on that card
+that means 150 dpi (measured, 408 s) is admissible and everything above it is
+not.
+
+Two facts from the table stay out of the envelope, because they are not
+measurements of what a page costs: `unlimited` did not run out of memory, it
+failed to produce page segments (`infer_multi returned 0 page segments`) and
+then failed on an offloaded weight (`Cannot copy out of meta tensor`), so it
+declares no envelope and keeps today's behaviour.
+
+**Not yet run on a GPU host.** The envelope is a restatement of the measurements
+above and the refusal path is pinned offline, but the end-to-end check — a
+real page at the shipped resolution on the card that measured it, either
+converted or failed typed — is the GPU tier's job
+(`mise run test-gpu`, `tests/backends/test_ocr_gpu.py`). This host has no GPU,
+so that run is a recorded deferral, not a claim.
+
 ## The raster-quality gate (CER)
 
 The five-way run above measured speed and memory, not quality: `coverage` is
@@ -431,6 +467,7 @@ the full-corpus runs only cost machine time.
 
 | Run | Deferred on | Reason | Command |
 | --- | --- | --- | --- |
+| GPU live check of the raster admission (a real page at 300 dpi, converted or failed typed) | 2026-11-20 | Hardware: this host has no GPU, so the end-to-end check of the pc-da0 refusal path cannot run here. The envelope is a restatement of the 2026-10-31 measurements and the refusal path is pinned offline; what is missing is the live run on the card that measured it | `mise run test-gpu` (the `test_a_real_page_at_the_shipped_resolution_either_converts_or_fails_typed` case), with a real PDF in `tests/downloads/` |
 | OCR raster-quality gate (CER at 300 / 200 / 150 dpi) | 2026-11-20 | Hardware: this host has no GPU, and no OCR engine binary either (the `tesseract` engine is not installed), so no OCR backend can run here. The apparatus ships and its contract is pinned by tests; the measurement itself needs a GPU host with the `[ocr]`/`[surya]` extras. This is the gate that must run BEFORE the raster default moves (pc-tv1, pc-da0) | `mise run ocr-cer -- --fixtures nist-p4 nist-p6 nist-p18 --dpis 300 200 150 --backends ocr-qianfan ocr-tele --out .tmp/ocr-cer/cer.json`, with the corpus document in `tests/downloads/` (`curl -fL -A parsecraft-tests -o tests/downloads/nist-sp-800-53r5.pdf https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r5.pdf`) |
 | Full-corpus OCR, all four models | 2026-09-28 | Cost/time only: the 2-page fixtures already take 82–1024 s per document, so the corpus is many hours of exclusive GPU time. Not an install conflict — the extras are jointly installable on one `transformers` window | [Full-corpus command](#full-corpus-ocr-command) |
 | Full-corpus `ocr-qianfan` | 2026-09-28 | Cost/time. The original ≈ 145 s/page estimate is **revised upward** by the 2026-10-31 five-way run: 689–939 s per 2-page document at the shipped 300 dpi raster is 345–470 s/page, i.e. **≈ 47–64 h** for NIST SP 800-53r5 alone, not the ≈ 20 h first written here. Weights are staged and sha-verified (20 GB cache), so the run is offline-ready | same command (qianfan is one of the measured backends) |
