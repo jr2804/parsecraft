@@ -17,13 +17,16 @@ image extraction. `pypdf` is permissive but materially weaker as a parser;
 
 1. **PyMuPDF is allowed only behind the optional `pdf` extra**
    (`pdf = ["pymupdf>=1.24"]`). It is never a core dependency.
+
 2. Core stays MIT and import-clean: the `pdf` extra is not installed by
    `mise dev` or CI, and the backend loads PyMuPDF only at instantiation
    (module boundary + `importlib`).
+
 3. ~~`pdf-lite` (pypdf, BSD-3-Clause) remains~~ **Amended (ADR-0009):** pypdf is now a **core** dependency — the permissive path for
    cheap, always-available inspection — page count, encryption, text-density
    and other difficulty signals used by `analyze()` — so routing works without
    the AGPL extra.
+
 4. Installing the `pdf` extra is the user's own licence decision; AGPL-3.0
    terms apply to that extra, not to the MIT-licensed core.
 

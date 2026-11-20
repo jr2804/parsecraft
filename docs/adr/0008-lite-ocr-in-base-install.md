@@ -49,12 +49,14 @@ tier for one engine's packaging gap.
 1. **Ship shape (c): a base-registered OCR backend over the `tesseract` system
    binary.** The *backend* is in the base and eligible by default; the *engine*
    is an OS package. No new extra is declared for it.
+
 2. **Engine discovery is a probe, not an assumption** (ADR-0005 pattern —
    historically templated on the docling LibreOffice discovery since removed
    with the docling.rs engine swap, pc-wl3.4): an env-var override first,
    then a bounded platform search (PATH on POSIX; the standard install roots on
    Windows), then a typed, actionable `DependencyUnavailableError` naming the OS
    package to install. A declaration is honoured verbatim and never probed.
+
 3. **Assets are pulled on demand through the managed cache.** The backend
    declares the `tessdata` files it needs (`eng`, `deu`, `equ`, `osd`) as its
    **`model_asset`**, with pinned upstream URLs (GitHub `tesseract-ocr/tessdata_fast`)
@@ -64,6 +66,7 @@ tier for one engine's packaging gap.
    because they fetch their own weights. System-provided tessdata wins when it is
    present and complete (`TESSDATA_PREFIX`), so a host with an OS install
    downloads nothing.
+
 4. **The engine binary itself is discovered first, and never fetched.** If it is
    absent, the typed, actionable `DependencyUnavailableError` is the **only**
    outcome — the OS package manager is the install path, and the error names the
@@ -88,27 +91,33 @@ tier for one engine's packaging gap.
    sha256 variant (considered and deliberately deferred: it puts the trust
    decision at the operator boundary, which is the right place for a third-party
    executable, but it needs a new config surface and nothing can use it today).
+
 5. **No new routing primitives.** `INTENT_RULES` and `can_degrade_to_native` are
    unchanged; the backend declares no GPU requirement and no VRAM, so it is
    eligible on a CPU-only host through the existing `is_hard_eligible` path. The
    only routing change is observational: `planner._degraded_reason` gets a
    distinct string for *engine missing* versus *no OCR backend installed*, so a
    host-configuration problem stops reading like a routing failure.
+
 6. **`model_asset` is declared for the pulled assets, `None` for anything the
    backend does not download.** Weight provenance is recorded in the descriptor.
+
 7. **Formula handling: `equ` ships with the pulled set and the limitation is
    documented.** No page-type-dependent engine selection in v1 — that is a new
    decision primitive for a bounded gain; formula-critical documents stay with the
    heavyweight `ocr-*` extras.
+
 8. **The accuracy path is documented, not built:** a marker-style
    **bring-your-own** `rapidocr` backend (no extra declared → rule 10 untouched)
    is the rule-10-safe way to offer it later, with its German gap and its
    free-threaded unavailability stated where it is offered.
+
 9. **Acceleration stays optional and user-provided.** The base engine is CPU;
    heavier or acceleratable engines remain in the `ocr-*` extras, and any
    accelerator runtime a user installs (ONNX Runtime providers, OpenVINO, a
    Vulkan-class engine) is their own install — no new primitives, no new probe
    facts in v1.
+
 10. **The base gains a permissive PDF raster surface: `pypdfium2`, which
     REPLACES the PyMuPDF raster path.** Scanned-PDF OCR needs page rasterization,
     and the only one we had was `_common.py`'s PyMuPDF surface — the AGPL `pdf`
