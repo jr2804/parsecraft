@@ -126,8 +126,10 @@ basenames may repeat across groups (`cli/test_config.py` vs
   on the generic wording the rewrite produced, and a missing or empty
   deny-list must fail closed. The tests never write a forbidden name down —
   the file ships in the sdist — so the behaviour is pinned against a synthetic
-  name, and a residue-budget test fails if any shipped file outside the four
-  recorded in pc-agt carries one.
+  name, and a shipped-surface test fails if ANY tracked file carries one (the
+  residue budget pc-8g5 recorded was closed by pc-agt). The publish gate is
+  pinned too: it scans the board AND the sources, and a source finding blocks
+  the push.
 - `typing_consumer.py` — type-level consumer contract (checked by `ty`).
 - `test-cache/` — pytest-owned cache dir; scaffolded synthetic documents
   only; self-ignored, never committed. Never written to directly — access it

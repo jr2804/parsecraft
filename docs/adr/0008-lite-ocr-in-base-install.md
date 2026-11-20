@@ -2,11 +2,11 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-09
-- **Deciders:** user (ruling relayed via knox-1), pc-1
+- **Deciders:** user (ruling relayed via the consuming project's session), pc-1
 - **Related:** bead `pc-utm` (recon `.agents/plans/ocr-lite/00-recon.md`),
   ADR-0005 (system binary, GPL pandoc), ADR-0006 (bring-your-own dependency),
   ADR-0007 (conditional-licence opt-in extra), ADR-0001 amendment (free-threaded
-  cells suspended), root AGENTS.md rules 3 and 10
+  cells suspended), root AGENTS.md rules 3 and 10, bead `pc-agt` (rule 9 wording)
 
 ## Context
 

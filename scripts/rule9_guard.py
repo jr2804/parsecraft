@@ -29,32 +29,35 @@ What is scanned
 The guard has two scopes, because rule 9 covers two kinds of published
 artifact.
 
-``board`` (the default, and the publish gate)
+``board`` (the default, and half of the publish gate)
     Every text field of every issue, comment and memory in the current board,
     and every text column of every committed version of the board. History
     matters because the published archive is the whole commit graph: a name
     that was typed and then edited out of the current text still ships inside
     the archive.
 
-``sources``
+``sources`` (the other half of the publish gate)
     Every tracked text file of the repository - the wheel, the sdist and the
-    docs site are all built from it. This scope is a *report*, not a publish
-    gate: the shipped surface still carries a recorded residue, and a gate
-    that fails on it would block every board publish for no gain. The report
-    locates the residue without printing the name, so the fix can be made
-    without writing the name down again.
+    docs site are all built from it. This scope carried a recorded residue
+    until pc-agt closed it, and a gate that fails on known residue blocks
+    every publish for no gain; with the residue at zero the scope gates the
+    publish like the board does. The report locates a finding without
+    printing the name, so the fix can be made without writing the name down
+    again.
 
 Usage
 -----
 ::
 
     uv run python scripts/rule9_guard.py                 # board check, exit 1 on a hit
-    uv run python scripts/rule9_guard.py --publish       # board check, then publish if clean
+    uv run python scripts/rule9_guard.py --publish       # both checks, then publish if clean
     uv run python scripts/rule9_guard.py --scope sources # shipped-surface report
 
-``--publish`` is the safe way to publish. The bare ``bd dolt push`` path is
-disabled by ``no-push`` in ``.beads/config.yaml``, so this script (which
-clears that flag for its own publish) is the only way to publish the board.
+``--publish`` is the safe way to publish: it gates on BOTH surfaces, because
+a publish ships the board and the sources together. The bare ``bd dolt push``
+path is disabled by ``no-push`` in ``.beads/config.yaml``, so this script
+(which clears that flag for its own publish) is the only way to publish the
+board.
 """
 
 from __future__ import annotations
@@ -103,7 +106,7 @@ def main(argv: list[str]) -> int:
         "--scope",
         choices=("board", "sources", "both"),
         default="board",
-        help="what to scan: the bead board (the publish gate), the shipped sources (a report), or both",
+        help="what to scan when not publishing: the bead board, the shipped sources, or both",
     )
     parser.add_argument("--root", default=".", help="repository root (default: the current directory)")
     parser.add_argument("--denylist", default=str(_DENYLIST), help="path of the digest list")
@@ -117,10 +120,11 @@ def main(argv: list[str]) -> int:
     try:
         denylist = load_denylist(denylist_path)
         findings: list[Finding] = []
-        if args.scope in ("board", "both"):
+        scopes = ("board", "sources") if args.publish or args.scope == "both" else (args.scope,)
+        if "board" in scopes:
             findings.extend(scan_current(root, denylist))
             findings.extend(scan_history(board, denylist))
-        if args.scope in ("sources", "both"):
+        if "sources" in scopes:
             findings.extend(scan_sources(root, denylist))
     except GuardError as error:
         print(f"rule 9 guard: {error}", file=sys.stderr)
@@ -129,11 +133,11 @@ def main(argv: list[str]) -> int:
     if findings:
         _report(findings)
         if args.publish:
-            print("\nNOT published: the board names an external project (rule 9).")
+            print("\nNOT published: a published surface names an external project (rule 9).")
             print("Rewrite the text above, then publish again.")
         return 1
 
-    print(f"rule 9 guard: no forbidden name in the {args.scope} scan.")
+    print(f"rule 9 guard: no forbidden name in the {' + '.join(scopes)} scan.")
     if args.publish:
         environment = dict(os.environ)
         environment["BD_NO_PUSH"] = "false"

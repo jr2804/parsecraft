@@ -4,7 +4,8 @@
 - **Date:** 2026-09-27
 - **Deciders:** pc-1, pc-2, pc-3
 - **Related:** ADR-0001 §6 (acceptance targets), §7 (pass budget), ADR-0003
-  (optional AGPL extra), bead `pc-5ub`, `docs/architecture/routing.md`
+  (optional AGPL extra), bead `pc-5ub`, bead `pc-agt` (rule 9 wording),
+  `docs/architecture/routing.md`
 
 ## Context
 
@@ -274,7 +275,7 @@ dependency-free means dependency-free **for this host** — both `analyze()` AND
 backend is dropped from candidacy), but the lead is honest.
 
 **Why a new field.** `optional_dependency_group` is ambiguous about *which
-path* needs the group (knox-1's structural finding): `pymupdf` declares no
+path* needs the group (the consumer integration's structural finding): `pymupdf` declares no
 group because its analysis is core, yet its convert path crosses
 `parsecraft[pdf]`/PyMuPDF. The new `BackendCapabilities.convert_extra` records
 exactly the convert path's import boundary — **not every import**;
@@ -293,7 +294,7 @@ tier 1 alongside the declared extra-backed parsers (both sort by the existing
 VRAM proxy → name). `is_hard_eligible` is untouched: eligibility never changes,
 only ranking. `max_passes` semantics are unchanged; with `max_passes=1` on a
 host without `[pdf]` the lead is simply the first installed extra-backed
-parser, so knox-1's wasted failed lead attempt is gone.
+parser, so the consumer's wasted failed lead attempt is gone.
 
 **Descriptor mapping (scored by System One/Jev, verified against source;
 bead pc-9tr).** `native-text`/`-markdown`/`-html` and `ocr-tesseract` (engine-
@@ -320,7 +321,7 @@ orders.
 ## Amendment (2026-10-12): A9 — the judge receives a normalized density fact
 
 **Decision (user ruling, shape B "trust the model", bead `pc-bzz`; design
-lineage gh#6/knox-1):** the A8 page context grows a `density` field — a
+lineage gh#6/the consumer integration):** the A8 page context grows a `density` field — a
 normalized `float` in `[0.0, 1.0]`, `text_chars` over the new
 `DENSITY_REFERENCE_CHARS` (1000, deliberately separate from
 `NATIVE_MIN_TEXT_CHARS = 40` so the classification's ≥-chars binary is
@@ -330,7 +331,7 @@ Classification is unchanged. The reason prose stays audit-only — it gains no
 
 **Memo key.** `memo_key()` grows the field: `(needs_ocr, blank, density)`, so
 a memoized judge never shares a verdict between two pages that differ only by
-density (the knox-1 corpus spans a 17× range, 121–6066 chars/page — the
+density (the consumer's corpus spans a 17× range, 121–6066 chars/page — the
 resolution the ≥40 binary used to throw away).
 
 **Scope (widened 2026-10-12, pc-86l — user ruling (b) "expand now").** The
@@ -366,7 +367,7 @@ this commit. Verified with `git show 2026.10.3:src/parsecraft/routing/judge.py`,
 not from the changelog. Recorded here because "the issue is fixed" and "your
 installed wheel has the fix" are different claims, and the A9/A8 notes around
 this one read as if they were the same; the distinction cost a downstream
-consumer (gh#6/knox-1) a correction in each direction.
+consumer (gh#6/the consumer integration) a correction in each direction.
 
 **Encoding consult (System One/Jev, bead pc-bzz).** Asked whether a float or a
 delivered `sparse/medium/dense` label is the better A8 fact, the model

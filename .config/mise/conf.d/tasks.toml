@@ -29,14 +29,15 @@ description = "Publish the bead board, but only when the rule 9 guard finds no f
 # is a shipped artifact. This task is the ONLY way to publish it: `.beads/config.yaml`
 # sets `no-push: true`, so a bare `bd dolt push` or `bd sync` skips the push
 # (`push_skipped: true` in the sync report) and this wrapper clears the flag
-# for its own push, after the scan.
+# for its own push, after the scan. `--publish` gates on BOTH published
+# surfaces - the board and the shipped sources - because one push ships both.
 run = "uv run python scripts/rule9_guard.py --publish"
 
 [tasks.source-guard]
 description = "Report the shipped source files that still name an external project (rule 9)"
-# NOT part of `mise all`, and NOT part of the publish gate: the shipped surface
-# still carries the residue pc-8g5 recorded (a dated decision record and three
-# ADRs), so a gate on it would fail every run. This is a report - it exits
-# non-zero while the residue is there - and it names file and line, never the
-# forbidden name, so the report is safe to read in a public repository.
+# NOT part of `mise all` (it scans the whole tracked tree), but it IS part of
+# the publish gate now: the residue pc-8g5 recorded was closed by pc-agt, so
+# the scope can refuse a publish instead of only reporting. It names file and
+# line, never the forbidden name, so the report is safe to read in a public
+# repository.
 run = "uv run python scripts/rule9_guard.py --scope sources"

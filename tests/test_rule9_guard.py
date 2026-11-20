@@ -16,8 +16,8 @@ spelled the names out would put them back on the very surface the guard
 protects - so the names are never written here. The behaviour is pinned
 against a *synthetic* name and a deny-list built from it, and the real
 deny-list is pinned structurally (digests, labels, no plaintext). The
-shipped surface is pinned by the residue budget test at the bottom, which
-fails if any file outside the recorded residue carries a name.
+shipped surface is pinned by the test at the bottom, which fails if ANY
+shipped file carries a name.
 """
 
 from __future__ import annotations
@@ -39,19 +39,6 @@ _DENYLIST = _ROOT / "scripts" / "rule9_denylist.sha256"
 _SYNTHETIC = "consumername"
 _SYNTHETIC_LABEL = "synthetic-project"
 _OTHER_SYNTHETIC = "predecessorname"
-
-# The files that still carry a name, recorded by pc-8g5 as a scope choice
-# (a dated decision record, and the ADRs that pc-1 owns). The shipped
-# surface is not clean yet, and the residue is allowed to shrink - but not
-# to move into a file that is not on this list.
-_RECORDED_RESIDUE = frozenset(
-    {
-        ".agents/HISTORY.md",
-        "docs/adr/0004-routing-and-auto-mode.md",
-        "docs/adr/0007-mineru-conditional-licence-optin.md",
-        "docs/adr/0008-lite-ocr-in-base-install.md",
-    }
-)
 
 
 def test_the_denylist_ships_digests_and_never_the_names() -> None:
@@ -166,19 +153,82 @@ def _synthetic_denylist(*names: str) -> dict[str, str]:
     return {f"synthetic-{index}": hashlib.sha256(name.encode()).hexdigest() for index, name in enumerate(names)}
 
 
-def test_no_shipped_file_outside_the_recorded_residue_carries_a_name() -> None:
-    """The shipped surface must not grow a new name.
+def test_no_shipped_file_carries_a_name() -> None:
+    """The shipped surface must not carry a name at all.
 
-    The residue pc-8g5 recorded is still there, and it is allowed to shrink.
-    What must not happen is a new file joining the list - the guard's own
-    source and this test file included, since both ship in the sdist.
+    pc-8g5 recorded a residue budget for four files; pc-agt rewrote them and
+    closed the budget. The assertion is absolute now - not "no new file" but
+    "no file" - because a name in the sdist is a name on a published
+    surface, and the guard's own source and this test file ship too.
     """
     if shutil.which("git") is None:
         pytest.skip("git is needed to list the shipped files")
     module = _module()
     findings = module.scan_sources(_ROOT, _denylist())
-    offending = {finding.where.split(":")[0] for finding in findings}
-    assert offending <= _RECORDED_RESIDUE, f"new rule 9 leak in {sorted(offending - _RECORDED_RESIDUE)}"
+    where = sorted(finding.where for finding in findings)
+    assert not where, f"rule 9 leak at {where}"
+
+
+def test_publishing_gates_on_both_published_surfaces(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One push ships the board AND the sources, so the gate must cover both.
+
+    The sources scope used to be a report only, because it carried a known
+    residue. With the residue closed it gates the publish like the board
+    does - otherwise a name in a shipped file would reach the archive while
+    the guard reported a clean scan.
+    """
+    module = _module()
+    scanned: list[str] = []
+    pushed: list[list[str]] = []
+
+    def fake_current(root: Path, denylist: dict[str, str]) -> list[object]:
+        scanned.append("board")
+        return []
+
+    def fake_history(board: Path, denylist: dict[str, str]) -> list[object]:
+        return []
+
+    def fake_sources(root: Path, denylist: dict[str, str]) -> list[object]:
+        scanned.append("sources")
+        return []
+
+    def fake_push(args: list[str], cwd: Path, timeout: int, env: dict[str, str]) -> str:
+        pushed.append(args)
+        return ""
+
+    monkeypatch.setattr(module, "scan_current", fake_current)
+    monkeypatch.setattr(module, "scan_history", fake_history)
+    monkeypatch.setattr(module, "scan_sources", fake_sources)
+    monkeypatch.setattr(module, "_run_with_env", fake_push)
+    assert module.main(["--publish"]) == 0
+    assert scanned == ["board", "sources"]
+    assert pushed == [["bd", "dolt", "push"]]
+
+
+def test_a_source_finding_blocks_the_publish(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gate refuses, so the name cannot ride out on the next push."""
+    module = _module()
+    pushed: list[list[str]] = []
+
+    def fake_current(root: Path, denylist: dict[str, str]) -> list[object]:
+        return []
+
+    def fake_history(board: Path, denylist: dict[str, str]) -> list[object]:
+        return []
+
+    def fake_sources(root: Path, denylist: dict[str, str]) -> list[object]:
+        return [module.Finding(label="synthetic-0", where="notes.md:2", digest="0" * 64)]
+
+    def fake_push(args: list[str], cwd: Path, timeout: int, env: dict[str, str]) -> str:
+        pushed.append(args)
+        return ""
+
+    monkeypatch.setattr(module, "scan_current", fake_current)
+    monkeypatch.setattr(module, "scan_history", fake_history)
+    monkeypatch.setattr(module, "scan_sources", fake_sources)
+    monkeypatch.setattr(module, "_run_with_env", fake_push)
+    assert module.main(["--publish"]) == 1
+    assert pushed == []
 
 
 def _denylist() -> dict[str, str]:

@@ -2,15 +2,15 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-09
-- **Deciders:** user (ruling relayed via knox-1), pc-1
+- **Deciders:** user (ruling relayed via the consuming project's session), pc-1
 - **Related:** ADR-0003 (optional AGPL extra — opt-in principle),
   ADR-0006 (marker deferral; the inverse no-extra shape), bead `pc-ha9`
   recon `.agents/plans/mineru-backend/00-recon.md` (gitignored),
-  root AGENTS.md rule 10
+  root AGENTS.md rule 10, bead `pc-agt` (rule 9 wording)
 
 ## Context
 
-knox consolidates all parsing onto parsecraft and carries a MinerU backend
+The consuming project consolidates all parsing onto parsecraft and carries a MinerU backend
 (`mineru_parser.py`, pinned to the 2.x API). The pc-ha9 recon verified the
 upstream empirically:
 
@@ -47,14 +47,14 @@ upstream empirically:
    termination-without-notice. No silent install: the statement ships in the
    same change as the extra.
 3. **Marker and MinerU are documented as the two DISTINCT optional-dependency
-   shapes** (knox-1's warning, adopted): marker = *backend + entry point, no
+   shapes** (the consuming project's warning, adopted): marker = *backend + entry point, no
    extra* — the consumer owns the dependency and parsecraft's lock never
    resolves it (ADR-0006 d1 holds); MinerU = *the extra is the opt-in and
    parsecraft owns the pin*. The two sections must not read identically or
    the licence statement stops meaning anything.
 4. **Engineering constraints from the recon bind the implementation:**
    - API version pinned by the implementer from recon evidence (2.x API
-     surface vs 4.x rewrite; knox targets 2.x — a 2.x pin avoids the dual
+     surface vs 4.x rewrite; the consumer targets 2.x — a 2.x pin avoids the dual
      page-index conventions until 4.x stabilises, but the choice and its
      evidence are recorded in the bead).
    - Page indexing normalized 0/1-based in exactly one place (house rule).
@@ -69,7 +69,7 @@ upstream empirically:
 ## Alternatives considered
 
 - **Defer entirely (the recon's initial verdict):** rejected by the user
-  ruling — knox keeps a pinned copy either way, and an undocumented
+  ruling — the consumer keeps a pinned copy either way, and an undocumented
   capability split across projects is worse than a documented opt-in here.
 - **Marker-style no-extra shape for MinerU too:** rejected — it would move
   the pin reality to every consumer while the whole point of the ruling is
@@ -82,7 +82,7 @@ upstream empirically:
 - A conditional-licence opt-in precedent exists for future extras
   (restricted weights, thresholds, attribution duties): extra + statement,
   never silent.
-- knox's `mineru_parser.py` deletion unblocks when this lands, joining the
+- The consumer's `mineru_parser.py` deletion unblocks when this lands, joining the
   marker/web removal batch.
 - The unlicensed pipeline kit stays a standing risk item: if upstream never
   declares a licence, the docs statement says so and the opt-in stays honest

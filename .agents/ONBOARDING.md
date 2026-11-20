@@ -65,7 +65,8 @@ and a name written into a bead body ships with it (root `AGENTS.md` rule 9).
 The guard greps the board (current state and full history) and refuses to
 publish a forbidden name.
 
-**The shipped surface has its own report**: `mise run source-guard` scans
+**The shipped surface is gated the same way**: `mise run source-guard` scans
 the tracked files the wheel, the sdist and the docs site are built from, and
-prints file and line — never the forbidden name. It still reports 14 lines
-in four files (`pc-agt`), so it exits non-zero until that residue is gone.
+prints file and line — never the forbidden name. The residue it once reported
+is closed (`pc-agt`), so it exits zero on a clean tree — and `board-publish`
+now refuses to push while it would not.

@@ -21,7 +21,9 @@ file adds only what is local to `docs/`.
   `benchmark.md`, GPU-pass JSONs); regenerating artifacts is
   `parsecraft benchmark … -o docs/benchmarks/`, schema guarded by
   `tests/benchmark/test_report.py`.
-- `adr/` — architecture decision records; **reserved for pc-1** — do not edit.
+- `adr/` — architecture decision records; **owned by the beads** — an ADR is
+  created or amended only where a bead records the decision, and the ADR cites
+  that bead id in its *Related* line.
 - Top-level pages — `index.md`, `credits.md`, `license.md`,
   `contributing.md`, `code_of_conduct.md`.
 - `README.md` (repo root) is authored as a site source because `docs/index.md`
@@ -97,8 +99,8 @@ one-file-owns-each-definition pattern in `.agents/FILES.md`.
   happened to have on disk (pc-1qz). A claim about what a *consumer receives*
   says "wheel" or "sdist" explicitly, and a claim verified against one is never
   written as if it covered both — the rule-9 sweep grepped to zero because it
-  ran over the wheel's markdown, while the sdist still ships three ADRs and
-  `HISTORY.md` naming the consumer.
+  ran over the wheel's markdown, while the sdist still shipped three ADRs and
+  `HISTORY.md` naming the consumer (both closed by pc-agt).
 - **Benchmark numbers are re-derived from the committed artifact.** Every figure
   in `benchmarks/index.md` and in a backend row that cites a measurement must
   come from the JSON under `docs/benchmarks/`, not from a run's console output,
@@ -115,7 +117,11 @@ one-file-owns-each-definition pattern in `.agents/FILES.md`.
   reproduction depends on a specific tree must name that commit in prose beside
   the artifact. See *Provenance* in `benchmarks/index.md`.
 - **ADRs.** Records live only in `docs/adr/`, in the project-docs skill's ADR
-  format. Creation and edits are pc-1's call.
+  format. Creation and edits need a bead that records the decision, and the ADR
+  cites that bead id in its *Related* line. The owner is the **bead**, never a
+  session name: the old "reserved for pc-1" pointed at an agent session that
+  no longer exists, so nobody could tell whether the current session was the
+  owner — an ownership boundary with no owner reads as a silent gap (pc-agt).
 
 ## Work Guidance
 
@@ -142,4 +148,4 @@ when the build and rumdl pass.
 
 ## Child DOX Index
 
-None. `docs/adr/` is owned by pc-1.
+None. `docs/adr/` records the decisions the beads carry.

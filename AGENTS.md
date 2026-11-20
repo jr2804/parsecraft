@@ -124,11 +124,11 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
    docs site, **and the issue board**, which is published to `refs/dolt/data` on
    the public origin. A bead body is a shipped artifact there; rule 9 applies
    to what you write in it. The board publishes through `mise run
-   board-publish`, which greps the board for the forbidden names (current
-   state and full history) and refuses to ship one; a bare `bd dolt push` /
-   `bd sync` does not publish at all. The shipped sources have the same
-   treatment as a report: `mise run source-guard` names the file and the line
-   of a leak, never the forbidden name.
+   board-publish`, which greps both published surfaces for the forbidden names
+   (the board's current state and full history, and the tracked source files)
+   and refuses to ship one; a bare `bd dolt push` / `bd sync` does not publish
+   at all. `mise run source-guard` runs the source half on its own and names
+   the file and the line of a leak, never the forbidden name.
 10. **Every optional extra must resolve jointly** —
     `uv sync -U --all-extras --all-groups --all-packages` must succeed; never
     declare extras mutually exclusive. If a dependency cannot coexist, do not
