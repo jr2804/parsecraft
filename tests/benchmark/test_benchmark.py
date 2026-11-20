@@ -382,6 +382,39 @@ def test_markdown_contains_rows_and_skips(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert "\r" not in markdown
 
 
+def test_the_markdown_states_the_imported_commit_or_why_not() -> None:
+    """The commit is the fact a reproduction needs, and a dirty tree says so.
+
+    The states are built here rather than read off a live run: a run's
+    imported commit depends on the working tree it was made from, so a test
+    that read it would cover the dirty branch only on a dirty checkout.
+    """
+    clean = BenchmarkReport(
+        package_version="0.0.0",
+        imported_commit="abc1234",
+        imported_commit_reason=ImportedCommitReason.RESOLVED,
+        results=[],
+        skips=[],
+    )
+    dirty = BenchmarkReport(
+        package_version="0.0.0",
+        imported_commit="abc1234",
+        imported_commit_reason=ImportedCommitReason.RESOLVED_DIRTY,
+        results=[],
+        skips=[],
+    )
+    unknown = BenchmarkReport(
+        package_version="0.0.0",
+        imported_commit=None,
+        imported_commit_reason=ImportedCommitReason.NOT_EDITABLE_INSTALL,
+        results=[],
+        skips=[],
+    )
+    assert "imported commit: `abc1234`" in to_markdown(clean)
+    assert "imported commit: `abc1234` (dirty tree" in to_markdown(dirty)
+    assert "imported commit: unknown (`not-editable-install`)" in to_markdown(unknown)
+
+
 def test_file_writers_emit_identical_lf_content(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     registry = make_registry(monkeypatch)
     add_stub(registry, make_descriptor("native-a"))
