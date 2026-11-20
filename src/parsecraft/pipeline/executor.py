@@ -501,7 +501,11 @@ def _execute_group(
             continue
         attempts.append(PassAttempt(backend=name, status=PassStatus.OK, failure=None))
         entries.append(_trace(name, version, pass_kind, page_range, PassStatus.OK, failure=None, elapsed_s=result.elapsed_s, settings=settings))
-        pages_out = result.pages
+        # The winning pass stamps its name on the pages it produced (pc-5nn):
+        # "which backend produced this page" is a per-page question the trace
+        # cannot answer once multi-pass routing serves different pages from
+        # different backends.
+        pages_out = [page.model_copy(update={"backend": name}) for page in result.pages]
         winner = name
         break
 

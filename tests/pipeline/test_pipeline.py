@@ -532,6 +532,44 @@ def test_injected_judge_controls_dispatch_order(monkeypatch: pytest.MonkeyPatch)
 # ── aggregation + determinism ──────────────────────────────────────────────
 
 
+# ── per-page winner (pc-5nn) ───────────────────────────────────────────────
+
+
+def test_the_winning_backend_is_stamped_on_the_pages_it_produced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Which backend produced a page is a per-page fact the trace cannot carry."""
+    registry = make_registry(monkeypatch)
+    add_stub(registry, make_descriptor("native-a"))
+    result = execute(make_analysis(3), registry, make_constraints(), make_source(), produced_at=PRODUCED)
+    assert [page.backend for page in result.document.pages] == ["native-a", "native-a", "native-a"]
+    assert result.groups[0].winner == "native-a"
+
+
+def test_each_page_carries_its_own_winner_when_the_route_splits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Multi-pass routing serves different pages from different backends."""
+    registry = make_registry(monkeypatch)
+    add_stub(registry, make_descriptor("native-a"))
+    add_stub(registry, make_descriptor("ocr-stub", group="ocr-stub"))
+    analysis = AnalysisResult(
+        source_hash="0" * 64,
+        page_count=2,
+        signals=[
+            make_signal(1),
+            PageSignal(page_number=2, has_native_text=False, text_chars=0, image_count=3, blank=False, replacement_char_ratio=None),
+        ],
+        diagnostics=[],
+    )
+    result = execute(analysis, registry, make_constraints(), make_source(), produced_at=PRODUCED)
+    assert [page.backend for page in result.document.pages] == ["native-a", "ocr-stub"]
+
+
+def test_a_page_no_pass_produced_carries_no_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No winner means no backend: the field never guesses."""
+    registry = make_registry(monkeypatch)
+    add_stub(registry, make_descriptor("native-a"), convert_fn=fail_timeout)
+    result = execute(make_analysis(2), registry, make_constraints(max_passes=1), make_source(), produced_at=PRODUCED)
+    assert [page.backend for page in result.document.pages] == [None, None]
+
+
 def test_aggregates_metadata_format_and_trace(monkeypatch: pytest.MonkeyPatch) -> None:
     registry = make_registry(monkeypatch)
     add_stub(registry, make_descriptor("native-a"))

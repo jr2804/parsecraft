@@ -29,13 +29,20 @@ breaking schema changes.
 | ---- | ---- |
 | `DocumentResult` | Root of the IR: metadata, pages, relations, trace, quality |
 | `DocumentMetadata` | Source URI, `sha256` source hash, format, page count, versions, timestamp |
-| `PageResult` | One page: blocks in reading order, detected regions, assets, diagnostics |
+| `PageResult` | One page: blocks in reading order, detected regions, assets, diagnostics, and the `backend` whose output it carries |
 | `StructuredChunk` | One typed content unit: `kind`, `content`, `page_number`, `reading_order`, `metadata` |
 | `DetectedRegion` | A layout region (text, table, formula, figure, header, footer) |
 | `ExtractedAsset` | An extracted image, LaTeX source, CSV, or other asset with optional `sha256` |
 | `Diagnostic` | A recorded, non-fatal observation with a `level` and `code` |
 | `PassFailure` | Typed failure record: code, pass kind, page range, backend, budget, elapsed, detail |
 | `TraceEntry` | One recorded pass: kind, backend, status, page range, elapsed, settings, failure |
+
+`PageResult.backend` names the backend whose output the page carries — the
+winning pass of its page group. It answers a per-page question the trace
+cannot: with multi-pass routing, different pages of one document can come from
+different backends, so the trace alone does not say which one produced a given
+page. It is `null` when no pass produced the page (every candidate failed) or
+when the page was built outside the pipeline.
 
 ## Value objects
 

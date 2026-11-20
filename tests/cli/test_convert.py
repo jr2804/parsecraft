@@ -336,6 +336,15 @@ def test_convert_auto_json_emits_ir(tmp_path: Path, registry: BackendRegistry) -
     assert payload["pages"][0]["blocks"][0]["content"] == "converted paragraph"
 
 
+def test_convert_json_names_the_backend_that_produced_each_page(tmp_path: Path, registry: BackendRegistry) -> None:
+    """``convert --json`` answers "which backend ran" per page (pc-5nn)."""
+    _register(registry, _descriptor("native-text", ("text/plain",)), content="converted paragraph")
+    result = runner.invoke(app, ["convert", str(_source_file(tmp_path)), "--json"])
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert [page["backend"] for page in payload["pages"]] == ["native-text"]
+
+
 def test_convert_output_flag_writes_byte_identical_projection(tmp_path: Path, registry: BackendRegistry) -> None:
     """-o writes exactly what stdout would have received; absent -o is unchanged."""
     _register(registry, _descriptor("native-text", ("text/plain",)), content="converted paragraph")

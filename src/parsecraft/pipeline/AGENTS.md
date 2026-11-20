@@ -80,6 +80,11 @@ a `DocumentResult` with `TraceEntry` records — no silent drops.
 - One backend instance at a time (8 GB VRAM ceiling): instances are created
   per attempt and dropped (`del backend`) before the next one — no pool.
   Marked with a `ponytail:` comment at the creation site.
+- The winning pass stamps its name on the pages it produced
+  (`PageResult.backend`, pc-5nn): "which backend produced this page" is a
+  per-page question the trace cannot answer once multi-pass routing serves
+  different pages from different backends. A group with no winner leaves the
+  field `None` — the field never guesses.
 - Constraints come from outside (pc-4's `environment` package via
   `constraints_from_environment`); `execute` never builds its own.
 - Request seam (pc-c54): `execute` accepts keyword-only

@@ -255,6 +255,13 @@ class PageResult(BaseModel):
     regions: list[DetectedRegion] = Field(default_factory=list)
     assets: list[ExtractedAsset] = Field(default_factory=list)
     diagnostics: list[Diagnostic] = Field(default_factory=list)
+    #: The backend whose output this page carries — the winning pass of the
+    #: page group (pc-5nn). It is the answer to "which backend produced this
+    #: page", which the trace alone cannot answer once multi-pass routing
+    #: serves different pages from different backends. ``None`` when no pass
+    #: produced the page (every candidate failed) or when the page was built
+    #: outside the pipeline.
+    backend: str | None = None
 
     @model_validator(mode="after")
     def _blocks_consistent(self) -> PageResult:

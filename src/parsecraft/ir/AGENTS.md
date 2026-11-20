@@ -36,6 +36,10 @@ from them.
   `TraceEntry` couples `status=failed` ↔ `failure` bijectively.
 - `DocumentResult` enforces unique ascending pages, `page_count` consistency,
   and globally unique chunk ids (including nested children).
+- `PageResult.backend` names the backend whose output the page carries (the
+  winning pass of its page group, pc-5nn) — a per-page provenance fact the
+  trace cannot carry once multi-pass routing serves different pages from
+  different backends. It is `None` when no pass produced the page.
 - Projection must stay deterministic and dependency-free: same
   `DocumentResult` → byte-identical Markdown.
 
