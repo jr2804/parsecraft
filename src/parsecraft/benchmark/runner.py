@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import tracemalloc
 from collections.abc import Sequence
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _dist_version
 from pathlib import Path
 from time import monotonic
 
@@ -32,6 +30,7 @@ from parsecraft.benchmark.models import (
     BenchmarkReport,
     BenchmarkSkip,
 )
+from parsecraft.benchmark.provenance import package_version, resolve_imported_tree
 from parsecraft.ir.models import ChunkKind, FailureCode, PageRange
 from parsecraft.pipeline.analysis import MEDIA_TYPES, choose_analyzer
 from parsecraft.routing import RoutingConstraints, RoutingError, RoutingJudge, plan_route
@@ -65,7 +64,14 @@ def run_benchmark(
             skips.append(skip)
     results.sort(key=lambda row: (row.document, row.backend))
     skips.sort(key=lambda row: (row.document, row.reason))
-    return BenchmarkReport(package_version=_package_version(), results=results, skips=skips)
+    tree = resolve_imported_tree()
+    return BenchmarkReport(
+        package_version=package_version(),
+        imported_commit=tree.commit,
+        imported_commit_reason=tree.reason,
+        results=results,
+        skips=skips,
+    )
 
 
 def _benchmark_document(
@@ -203,10 +209,3 @@ def _measure(
 def _failure_from_exception(exc: BackendError, backend: str) -> BenchmarkFailure:
     code = FailureCode.DEPENDENCY_MISSING if isinstance(exc, DependencyUnavailableError) else FailureCode.BACKEND_ERROR
     return BenchmarkFailure(code=code, detail=f"{backend}: {exc}")
-
-
-def _package_version() -> str:
-    try:
-        return _dist_version("parsecraft")
-    except PackageNotFoundError:
-        return "0.0.0"

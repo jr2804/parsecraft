@@ -28,7 +28,7 @@ from time import monotonic
 from typing import cast
 
 from parsecraft.backends.registry import BackendRegistry
-from parsecraft.benchmark import BenchmarkReport, run_benchmark, write_json
+from parsecraft.benchmark import BenchmarkReport, resolve_imported_tree, run_benchmark, write_json
 from parsecraft.routing import RoutingConstraints
 
 #: Backends compared head-to-head (docling first: it is the slow one).
@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     skips = cast("list[dict[str, object]]", partial.get("skips", []))
     done = {_pair_key(str(row["document"]), str(row["backend"])) for row in rows}
     package_version = str(partial.get("package_version", "0.0.0"))
+    tree = resolve_imported_tree()
     constraints = _constraints()
     total = len(documents) * len(args.backends)
     index = 0
@@ -71,7 +72,16 @@ def main(argv: list[str] | None = None) -> int:
             skips.extend(cast("list[dict[str, object]]", payload.get("skips", [])))
             rows = _dedupe(rows)
             done.add(key)
-            partial = cast("dict[str, object]", {"package_version": package_version, "results": rows, "skips": skips})
+            partial = cast(
+                "dict[str, object]",
+                {
+                    "package_version": package_version,
+                    "imported_commit": tree.commit,
+                    "imported_commit_reason": tree.reason.value,
+                    "results": rows,
+                    "skips": skips,
+                },
+            )
             _write_partial(args.partial, partial)
             where = f"wall {wall_s:.1f} s"
             if report.results:
@@ -82,6 +92,8 @@ def main(argv: list[str] | None = None) -> int:
     benchmark_report = BenchmarkReport.model_validate(
         {
             "package_version": package_version,
+            "imported_commit": tree.commit,
+            "imported_commit_reason": tree.reason.value,
             "results": sorted(_dedupe(rows), key=lambda row: (str(row["document"]), str(row["backend"]))),
             "skips": sorted(skips, key=lambda skip: (str(skip["document"]), str(skip["reason"]))),
         }
@@ -120,7 +132,7 @@ def _pair_key(document: str, backend: str) -> str:
 def _load_partial(path: Path) -> dict[str, object]:
     """Plain-JSON partial payload (``results``/``skips`` lists), or an empty one."""
     if not path.is_file():
-        return {"package_version": "0.0.0", "results": [], "skips": []}
+        return {"package_version": "0.0.0", "imported_commit": None, "imported_commit_reason": "not-recorded", "results": [], "skips": []}
     return cast("dict[str, object]", json.loads(path.read_text(encoding="utf-8")))
 
 

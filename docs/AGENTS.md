@@ -111,11 +111,15 @@ one-file-owns-each-definition pattern in `.agents/FILES.md`.
   (`≈ 145 s/page → ≈ 20 h`) survives a later run that contradicts it. When a
   correction lands, mark the old figure revised rather than deleting it — it may
   have been quoted onward.
-- **`package_version` is install-time metadata, not the commit that ran.** On an
-  editable install the local segment names the commit the package was *built*
-  from; a run imports the working tree, which may be ahead of it. Any row whose
-  reproduction depends on a specific tree must name that commit in prose beside
-  the artifact. See *Provenance* in `benchmarks/index.md`.
+- **`package_version` is install-time metadata; `imported_commit` is the tree
+  that ran.** On an editable install the local segment names the commit the
+  package was *built* from; a run imports the working tree, which may be ahead
+  of it. The harness records the imported commit beside the label (pc-95c), so
+  a row whose reproduction depends on a specific tree reads that commit from
+  the artifact — `imported_commit`, with `imported_commit_reason` saying why
+  it is `null` when it could not be determined. A commit named in prose is not
+  a substitute for the artifact's field. See *Provenance* in
+  `benchmarks/index.md`.
 - **ADRs.** Records live only in `docs/adr/`, in the project-docs skill's ADR
   format. Creation and edits need a bead that records the decision, and the ADR
   cites that bead id in its *Related* line. The owner is the **bead**, never a

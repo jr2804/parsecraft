@@ -1,6 +1,7 @@
 # ParseCraft benchmark report
 
 package: `2026.9.11.post9.dev0+917dbdb`
+imported commit: unknown (`not-recorded`)
 
 ## Results
 

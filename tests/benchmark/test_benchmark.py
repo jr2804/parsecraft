@@ -24,6 +24,7 @@ from parsecraft.backends.protocol import (
 from parsecraft.backends.registry import BackendRegistry
 from parsecraft.benchmark import (
     BenchmarkReport,
+    ImportedCommitReason,
     run_benchmark,
     to_json,
     to_markdown,
@@ -309,7 +310,13 @@ def test_unreadable_file_skips(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
 
 
 def test_report_has_no_wall_clock_fields() -> None:
-    assert set(BenchmarkReport.model_fields) == {"package_version", "results", "skips"}
+    assert set(BenchmarkReport.model_fields) == {
+        "package_version",
+        "imported_commit",
+        "imported_commit_reason",
+        "results",
+        "skips",
+    }
 
 
 def test_json_is_deterministic_across_runs_and_input_order(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -340,7 +347,7 @@ def test_package_version_falls_back_when_metadata_missing(monkeypatch: pytest.Mo
     def raise_missing(name: str) -> str:
         raise PackageNotFoundError(name)
 
-    monkeypatch.setattr("parsecraft.benchmark.runner._dist_version", raise_missing)
+    monkeypatch.setattr("parsecraft.benchmark.provenance._dist_version", raise_missing)
     registry = make_registry(monkeypatch)
     add_stub(registry, make_descriptor("native-a"))
     report = run_benchmark([make_document(tmp_path, "doc-v.txt")], registry, default_constraints())
@@ -349,7 +356,13 @@ def test_package_version_falls_back_when_metadata_missing(monkeypatch: pytest.Mo
 
 def test_package_version_is_the_installed_version() -> None:
 
-    registry_report = BenchmarkReport(package_version=version("parsecraft"), results=[], skips=[])
+    registry_report = BenchmarkReport(
+        package_version=version("parsecraft"),
+        imported_commit=None,
+        imported_commit_reason=ImportedCommitReason.NOT_RECORDED,
+        results=[],
+        skips=[],
+    )
     assert registry_report.package_version == version("parsecraft")
 
 

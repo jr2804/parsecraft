@@ -10,12 +10,18 @@ documents, PyMuPDF not installed — [Results](#results-2026-10-31-a546d73).
 24 rows, the five-way OCR pass —
 [five-way results](#results-2026-10-31-9cbb645). Its finding is an 8 GB raster
 limit, not a backend ranking. The stamp is the install-time label: the pass
-imported the tree at `97fc8ab`, which is the commit to reproduce from — see
-*Provenance* in that section.
+imported the tree at `97fc8ab` — the artifact's `imported_commit` — which is
+the commit to reproduce from; see *Provenance* in that section.
 
 The 2026-09-27 snapshot (11 rows, with PyMuPDF measured) is retained under
 [2026-09-27 snapshot](#2026-09-27-snapshot) with its provenance; no
 historical number is presented as a new-run result.
+
+`package_version` in an artifact is the **install-time label** — the commit
+the package was built from. `imported_commit` is the **tree the run
+imported**, and that is the one to reproduce from; it is `null` for the
+artifacts that predate the field, and `imported_commit_reason` says why when
+it is. The two may disagree, and neither is derived from the other.
 
 ## What was measured
 
@@ -65,7 +71,10 @@ uv run --no-sync parsecraft benchmark 'tests/downloads/*' --no-ocr -o benchmark-
 ```
 
 The metadata assertion prevents a stale editable-install label from
-misrepresenting the measured checkout. Review the scratch outputs before
+misrepresenting the measured checkout; `imported_commit` in a newer artifact
+is the stronger check, because it names the tree the run imported rather than
+the package that was installed. This artifact predates that field, so the
+label is the only provenance it carries. Review the scratch outputs before
 copying them into `docs/benchmarks/`; elapsed and memory values vary by run.
 
 The report writers are deterministic: stable key and row ordering, fixed
@@ -296,15 +305,17 @@ and [`.md`](benchmark-gpu-fiveway-2026-10-31.md) — the committed tables, not a
 summary of them.
 
 **Provenance: reproduce with `97fc8ab`, not the stamped version.** The harness
-records `package_version` from the *installed distribution metadata*, and this
-venv was installed editable, so the stamp names the commit it was installed from
-— not the source the run imported. The working tree at launch was `97fc8ab`,
-which is two commits ahead of `9cbb645` (`9d93d71` derives `allow_ocr` from the
-OCR backends a host can run; `97fc8ab` stops a judge leading an OCR page with a
-parser). That difference is load-bearing here: `9cbb645` predates the
-`allow_ocr` fix and would plan **zero OCR rows**, which is exactly how the first
-attempt at this run failed. Anyone re-running from this page must check out
-`97fc8ab`.
+records two different facts about the code that ran. `package_version` comes
+from the *installed distribution metadata* — the commit the package was
+installed from. `imported_commit` comes from the *tree the run imported*, and
+for this artifact it is the value in the artifact's own `imported_commit`
+field: the tree was clean and at `97fc8ab`, which is two commits ahead of the
+stamped `9cbb645` (`9d93d71` derives `allow_ocr` from the OCR backends a host
+can run; `97fc8ab` stops a judge leading an OCR page with a parser). That
+difference is load-bearing here: `9cbb645` predates the `allow_ocr` fix and
+would plan **zero OCR rows**, which is exactly how the first attempt at this
+run failed. Anyone re-running from this page must check out the commit in
+`imported_commit`.
 
 **The result this run actually establishes is not a speed ranking.** At the
 shipped `RASTER_DPI = 300`, four of the five OCR models cannot process a single

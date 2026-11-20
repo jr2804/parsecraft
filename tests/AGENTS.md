@@ -131,6 +131,11 @@ basenames may repeat across groups (`cli/test_config.py` vs
   pinned too: it scans the board AND the sources, and a source finding blocks
   the push.
 - `typing_consumer.py` — type-level consumer contract (checked by `ty`).
+- `benchmark/test_provenance.py` — the imported-commit resolver (pc-95c): the
+  four shapes it must answer — an editable install in a work tree, an editable
+  install without a usable git, a wheel install, and a missing distribution —
+  against a REAL git repository built in `tmp_path`, plus the rule that the
+  commit comes from the tree and never from the install label.
 - `test-cache/` — pytest-owned cache dir; scaffolded synthetic documents
   only; self-ignored, never committed. Never written to directly — access it
   through the `cache` fixture / `cache_subdir`.

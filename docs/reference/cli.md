@@ -491,11 +491,19 @@ record rather than an error. Constraints come from the detected host
 (`constraints_from_environment`) with no format restriction, because the
 harness filters candidates by each document's own media type.
 
+The report carries two different facts about the code that ran:
+`package_version` is the install-time label (the commit the package was built
+from), and `imported_commit` is the tree the run imported — the one to
+reproduce from. It is `null` when the tree could not be read (a wheel
+install, no git, a directory that is not a repository), and
+`imported_commit_reason` says which.
+
 ```text
 $ parsecraft benchmark tests/downloads/report.txt
 # ParseCraft benchmark report
 
 package: `2026.9.9`
+imported commit: `97fc8ab`
 ...
 ```
 

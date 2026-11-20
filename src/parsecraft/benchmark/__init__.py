@@ -13,7 +13,9 @@ from parsecraft.benchmark.models import (
     BenchmarkMetrics,
     BenchmarkReport,
     BenchmarkSkip,
+    ImportedCommitReason,
 )
+from parsecraft.benchmark.provenance import ImportedTree, package_version, resolve_imported_tree
 from parsecraft.benchmark.runner import run_benchmark
 from parsecraft.benchmark.writers import to_json, to_markdown, write_json, write_markdown
 
@@ -22,6 +24,10 @@ __all__ = [
     "BenchmarkMetrics",
     "BenchmarkReport",
     "BenchmarkSkip",
+    "ImportedCommitReason",
+    "ImportedTree",
+    "package_version",
+    "resolve_imported_tree",
     "run_benchmark",
     "to_json",
     "to_markdown",

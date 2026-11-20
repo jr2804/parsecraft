@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from parsecraft.benchmark.models import BenchmarkMetrics, BenchmarkReport
+from parsecraft.benchmark.models import BenchmarkMetrics, BenchmarkReport, ImportedCommitReason
 
 _HEADING = "# ParseCraft benchmark report"
 _RESULTS_HEADING = "## Results"
@@ -42,6 +42,7 @@ def to_markdown(report: BenchmarkReport) -> str:
         _HEADING,
         "",
         f"package: `{report.package_version}`",
+        f"imported commit: {_imported_commit_line(report)}",
         "",
         _RESULTS_HEADING,
         "",
@@ -61,6 +62,20 @@ def to_markdown(report: BenchmarkReport) -> str:
         )
         lines.extend(f"| {skip.document} | {skip.reason} |" for skip in report.skips)
     return "\n".join(lines) + "\n"
+
+
+def _imported_commit_line(report: BenchmarkReport) -> str:
+    """The imported commit, or the reason it is unknown.
+
+    The commit is the tree the run imported - the fact a reproduction needs.
+    A dirty tree says so, because a commit alone would let the reader assume
+    the code was exactly that commit.
+    """
+    if report.imported_commit is None:
+        return f"unknown (`{report.imported_commit_reason.value}`)"
+    if report.imported_commit_reason is ImportedCommitReason.RESOLVED_DIRTY:
+        return f"`{report.imported_commit}` (dirty tree: uncommitted changes were part of the run)"
+    return f"`{report.imported_commit}`"
 
 
 def _result_row(row: BenchmarkMetrics) -> str:

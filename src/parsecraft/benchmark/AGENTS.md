@@ -16,7 +16,10 @@ diff-clean reports via `to_json`/`to_markdown` (+ `write_json`/`write_markdown`)
 - `runner.py` — `run_benchmark` and helpers (`_benchmark_document`,
   `_analyze`, `_selected_backend`, `_measure`, `_failure_from_exception`).
 - `models.py` — `BenchmarkReport` / `BenchmarkMetrics` / `BenchmarkFailure` /
-  `BenchmarkSkip`.
+  `BenchmarkSkip` / `ImportedCommitReason`.
+- `provenance.py` — where the measured code came from: `package_version()`
+  (the install-time label) and `resolve_imported_tree()` (the tree the run
+  imported, with the reason it is unknown).
 - `writers.py` — deterministic JSON/Markdown renderers.
 
 ## Local Contracts
@@ -25,6 +28,13 @@ diff-clean reports via `to_json`/`to_markdown` (+ `write_json`/`write_markdown`)
   (Gutenberg/RFC/CommonMark/NIST + licensed P.863/ETSI PDFs) is READ, never
   fetched; missing/unreadable/unsupported files become `BenchmarkSkip`
   records — never an error, never a download.
+- **The report states which code ran.** `package_version` is the install-time
+  label; `imported_commit` is the tree the run imported (pc-95c). The two may
+  disagree — an editable install can be behind the tree it imports — and
+  neither is derived from the other. A commit that cannot be determined is
+  `null` plus an `ImportedCommitReason`, never a guess and never a raise.
+  A dirty tree is recorded as `resolved-dirty`: the commit alone would let a
+  reader assume the code was exactly that commit.
 - **No timestamps in reports** (they would break every diff); only stable
   values: sorted keys, results sorted by `(document, backend)`, skips sorted,
   floats rounded to 6 digits, LF newlines. Timing/memory are the measured
@@ -48,4 +58,7 @@ diff-clean reports via `to_json`/`to_markdown` (+ `write_json`/`write_markdown`)
 ## Verification
 
 `mise test` — `tests/benchmark/test_benchmark.py` (100% coverage gate; tests use stub
-backends and `tmp_path` documents — fully offline/CPU).
+backends and `tmp_path` documents — fully offline/CPU), plus
+`tests/benchmark/test_provenance.py` (the imported-commit resolver, against a
+real git repository in `tmp_path`) and `tests/benchmark/test_report.py` (the
+committed artifacts' schema and byte-for-byte pins).

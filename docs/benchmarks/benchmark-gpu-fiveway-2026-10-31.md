@@ -1,6 +1,7 @@
 # ParseCraft benchmark report
 
 package: `2026.10.16.post8.dev0+9cbb645`
+imported commit: `97fc8ab`
 
 ## Results
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from parsecraft.benchmark import BenchmarkMetrics, BenchmarkReport, to_json, to_markdown
+from parsecraft.benchmark import BenchmarkMetrics, BenchmarkReport, ImportedCommitReason, to_json, to_markdown
 from parsecraft.ir.models import ChunkKind
 
 _ARTIFACTS = Path(__file__).resolve().parents[2] / "docs" / "benchmarks"
@@ -39,6 +39,16 @@ _GPU_FIVEWAY = _ARTIFACTS / "benchmark-gpu-fiveway-2026-10-31.json"
 _GPU_FIVEWAY_MD = _ARTIFACTS / "benchmark-gpu-fiveway-2026-10-31.md"
 _FIVEWAY_OCR_BACKENDS = {"ocr-ovis", "ocr-qianfan", "ocr-surya", "ocr-tele", "ocr-unlimited"}
 
+#: Every committed harness artifact - the six the pc-95c migration touched.
+_ALL_JSON = (
+    _JSON_PATH,
+    _ARTIFACTS / "benchmark-2026-09-27.json",
+    _ARTIFACTS / "benchmark-docling-vs-native.json",
+    _OCR_PASS_A,
+    _OCR_PASS_B,
+    _GPU_FIVEWAY,
+)
+
 
 def test_committed_json_matches_current_writer_byte_for_byte() -> None:
     # Round-trip guard: the committed artifact must be exactly what today's
@@ -52,7 +62,13 @@ def test_committed_markdown_matches_current_writer() -> None:
 
 def test_report_shape_is_pinned() -> None:
     report = _report()
-    assert set(BenchmarkReport.model_fields) == {"package_version", "results", "skips"}
+    assert set(BenchmarkReport.model_fields) == {
+        "package_version",
+        "imported_commit",
+        "imported_commit_reason",
+        "results",
+        "skips",
+    }
     assert report.package_version
     assert report.results, "the committed report must contain measured rows"
     assert report.skips, "unsupported documents must be recorded as honest skips"
@@ -160,3 +176,33 @@ def test_ocr_artifacts_validate_sort_and_cover_all_models() -> None:
     # recorded for the wrong-major pair — never silently dropped
     assert converted > 0
     assert failed > 0
+
+
+def test_every_committed_artifact_states_the_imported_commit_or_why_not() -> None:
+    """The pc-95c migration added the fields to all six artifacts.
+
+    Five of them predate the field, so they carry ``null`` and the reason
+    ``not-recorded`` — the honest state, not a guess at a commit nobody
+    observed. The five-way is the one run whose tree was observed, so it
+    carries that commit.
+    """
+    for path in _ALL_JSON:
+        report = BenchmarkReport.model_validate_json(path.read_text(encoding="utf-8"))
+        if path is _GPU_FIVEWAY:
+            assert report.imported_commit == "97fc8ab"
+            assert report.imported_commit_reason is ImportedCommitReason.RESOLVED
+            continue
+        assert report.imported_commit is None, path
+        assert report.imported_commit_reason is ImportedCommitReason.NOT_RECORDED, path
+
+
+def test_the_honest_nulls_are_still_written() -> None:
+    """A schema change must not quietly drop the honest nulls.
+
+    ``exclude_none`` would have kept the artifacts byte-stable, and it would
+    also have dropped the rows that carry a real "not measured" null — the
+    migration took the rewrite instead.
+    """
+    payload = json.loads(_JSON_PATH.read_text(encoding="utf-8"))
+    nulls = [row for row in payload["results"] if row["pages_per_second"] is None]
+    assert nulls, "the committed report carries rows whose pages/s is null"
