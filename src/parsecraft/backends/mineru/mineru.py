@@ -40,6 +40,14 @@ MINERU_BACKEND_VERSION = "0.2.0"
 # verification).
 MINERU_FORMATS: tuple[str, ...] = ("application/pdf",)
 
+#: The constructor options a caller may set through ``BackendConfig.options``:
+#: the effort tier (``--backend-option effort=high``) and the image analysis
+#: switch. Declared, so an unknown key is an error and not a silent no-op
+#: (pc-23b); the adapter reads the same names.
+EFFORT_OPTION = "effort"
+IMAGE_ANALYSIS_OPTION = "image_analysis"
+MINERU_OPTION_KEYS: tuple[str, ...] = (EFFORT_OPTION, IMAGE_ANALYSIS_OPTION)
+
 _EXTRA = "mineru"
 _IMPL_MODULE = "parsecraft.backends.mineru._impl"
 
@@ -150,6 +158,10 @@ CAPABILITIES = BackendCapabilities(
     # The higher-effort VLM path reads scanned pages; the default flash effort is
     # a text-layer path, so this is a capability, not a precondition.
     ocr_capable=True,
+    # The constructor options a caller may set: the effort tier and the image
+    # analysis switch. Declared, so an unknown key is an error and not a silent
+    # no-op (pc-23b).
+    accepted_options=MINERU_OPTION_KEYS,
 )
 
 DESCRIPTOR = BackendDescriptor(

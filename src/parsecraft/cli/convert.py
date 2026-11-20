@@ -20,7 +20,17 @@ import typer
 
 from parsecraft.assets.errors import AssetError
 from parsecraft.backends import default_registry
-from parsecraft.backends.errors import BackendError, DependencyUnavailableError, UnsupportedDependencyVersionError
+from parsecraft.backends.errors import (
+    BackendError,
+    BackendNotFoundError,
+    DependencyUnavailableError,
+    UnsupportedDependencyVersionError,
+)
+from parsecraft.backends.options import (
+    RESERVED_OPTION_KEYS,
+    reserved_option_message,
+    unknown_option_message,
+)
 from parsecraft.backends.protocol import SourceDocument
 from parsecraft.cache import ConversionCache
 from parsecraft.cli.config import ParsecraftConfig, config_scope, effective_settings
@@ -143,6 +153,7 @@ def convert_source(
         resolved_classifier, resolved_judge, preferred_backend = _resolve_providers(
             classifier, backend, judge, environment, preference, registry_names, judge_base_url, judge_api_key
         )
+        _validate_backend_options(backend_options)
         source = read_unknown_source(path, unknown_error) if unknown_error is not None else read_source(path, media_type)
         registry = default_registry
         try:
@@ -203,6 +214,29 @@ def convert_source(
         if failure is not None:
             raise ConvertError(no_content_message(failure, pipeline.document))  # exit 1
         return pipeline.document
+
+
+def _validate_backend_options(backend_options: dict[str, dict[str, str | int | float | bool]] | None) -> None:
+    """Reject an option the named backend does not accept, before any work.
+
+    The registry validates the same map when it instantiates the backend, so a
+    library caller is guarded too (pc-23b). This is the early half: a usage
+    mistake must not cost a document read and a conversion to discover. The
+    message is the registry's, word for word — one policy, one sentence.
+    """
+    for name, options in (backend_options or {}).items():
+        try:
+            descriptor = default_registry.get(name)
+        except BackendNotFoundError as exc:
+            raise ConvertError(str(exc), exit_code=_USAGE_EXIT_CODE) from exc
+        accepted = descriptor.capabilities.accepted_options
+        if accepted is None:
+            continue  # a backend that declares no option surface stays permissive
+        for key in options:
+            if key in RESERVED_OPTION_KEYS:
+                raise ConvertError(reserved_option_message(key), exit_code=_USAGE_EXIT_CODE)
+            if key not in accepted:
+                raise ConvertError(unknown_option_message(name, key, accepted), exit_code=_USAGE_EXIT_CODE)
 
 
 def no_content_message(failure: PassFailure, document: DocumentResult) -> str:

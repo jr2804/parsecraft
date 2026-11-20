@@ -95,6 +95,9 @@ CAPABILITIES = BackendCapabilities(
     optional_dependency_group=None,  # base dependency: no group to install
     convert_extra=None,  # ...so conversion crosses no extra boundary either
     model_asset=None,  # a parser library — no model weights to pin
+    # No constructor option of ours: the offline state is the pipeline's key,
+    # not a caller option (pc-23b).
+    accepted_options=(),
 )
 
 DESCRIPTOR = BackendDescriptor(

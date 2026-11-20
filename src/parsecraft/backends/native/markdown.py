@@ -38,6 +38,7 @@ class _MarkdownFactory:
             supported_formats=SUPPORTED_FORMATS,
             supports_page_ranges=False,
             supports_multi_page=False,
+            accepted_options=(),
         ),
     )
 

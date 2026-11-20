@@ -46,6 +46,9 @@ CAPABILITIES = BackendCapabilities(
     convert_extra=_EXTRA,
     model_asset=None,  # models download at converter creation (ADR-0006)
     ocr_capable=True,  # marker's document-VLM stack reads scanned pages
+    # The converter takes no constructor option of ours: the offline state is
+    # the pipeline's key, not a caller option (pc-23b).
+    accepted_options=(),
 )
 
 DESCRIPTOR = BackendDescriptor(

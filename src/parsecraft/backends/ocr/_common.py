@@ -44,7 +44,7 @@ from parsecraft.assets.downloader import downloader_for
 from parsecraft.assets.manager import AssetManager
 from parsecraft.assets.models import AssetPin
 from parsecraft.backends.errors import BackendError, DependencyUnavailableError, UnsupportedDependencyVersionError
-from parsecraft.backends.ocr._models import TRANSFORMERS_RANGE
+from parsecraft.backends.ocr._models import RUNTIME_OPTION, TRANSFORMERS_RANGE
 from parsecraft.backends.protocol import (
     AnalysisResult,
     BackendConfig,
@@ -252,7 +252,7 @@ def load_impl(module_name: str, *, extra: str) -> ImplModule:
 
 def runtime_choice(config: BackendConfig) -> str:
     """Validate the pluggable ``runtime`` option; defaults to ``transformers``."""
-    raw = config.options.get("runtime", _DEFAULT_RUNTIME)
+    raw = config.options.get(RUNTIME_OPTION, _DEFAULT_RUNTIME)
     if not isinstance(raw, str):
         msg = f"runtime option must be a string, got {type(raw).__name__}"
         raise BackendError(msg)

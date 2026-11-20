@@ -366,6 +366,72 @@ def test_convert_json_carries_the_dropped_backends(tmp_path: Path, registry: Bac
     assert "extra-back" in payload["diagnostics"][0]["message"]
 
 
+def test_convert_rejects_an_unknown_backend_option_as_a_usage_error(tmp_path: Path, registry: BackendRegistry) -> None:
+    """A typo'd key is a usage error, not a silent no-op (pc-23b).
+
+    The message names the option and the accepted set, and says nothing about
+    the document: the document was never the problem.
+    """
+    _register(registry, _descriptor("liteparse", ("text/plain",), accepted_options=("extract_blocks", "extract_images")))
+    result = runner.invoke(
+        app,
+        ["convert", str(_source_file(tmp_path)), "--backend", "liteparse", "--backend-option", "extract_block=true"],
+    )
+    assert result.exit_code == 2
+    text = _text(result)
+    assert "unknown option 'extract_block'" in text
+    assert "extract_blocks" in text
+    assert "document" not in text
+
+
+def test_the_option_check_comes_before_any_backend_runs(tmp_path: Path, registry: BackendRegistry) -> None:
+    """A usage mistake must not cost a document read and a conversion."""
+    built: list[BackendConfig] = []
+
+    class _RecordingFactory:
+        """Fails the test if the run reaches the instantiation boundary."""
+
+        descriptor = _descriptor("liteparse", ("text/plain",), accepted_options=("extract_blocks",))
+
+        def __call__(self, config: BackendConfig) -> DocumentBackend:
+            built.append(config)
+            msg = "no backend may be built for a usage error"
+            raise AssertionError(msg)
+
+    registry.register("liteparse", _RecordingFactory())
+    result = runner.invoke(
+        app,
+        ["convert", str(_source_file(tmp_path)), "--backend", "liteparse", "--backend-option", "nonsense=true"],
+    )
+    assert result.exit_code == 2
+    assert "unknown option 'nonsense'" in _text(result)
+    assert built == []  # not even the analyzer was built
+
+
+def test_the_reserved_offline_option_is_not_a_caller_option(tmp_path: Path, registry: BackendRegistry) -> None:
+    """``offline`` is the pipeline's key: the caller does not set it."""
+    _register(registry, _descriptor("liteparse", ("text/plain",), accepted_options=("extract_blocks",)))
+    result = runner.invoke(
+        app,
+        ["convert", str(_source_file(tmp_path)), "--backend", "liteparse", "--backend-option", "offline=true"],
+    )
+    assert result.exit_code == 2
+    assert "set by the pipeline" in _text(result)
+
+
+def test_options_naming_an_unregistered_backend_are_a_usage_error(tmp_path: Path, registry: BackendRegistry) -> None:
+    """A typo'd backend name in the options map must not be inert."""
+    _register(registry, _descriptor("native-text", ("text/plain",)))
+    with pytest.raises(convert_module.ConvertError) as raised:
+        convert_module.convert_source(
+            _source_file(tmp_path),
+            backend="native-text",
+            backend_options={"not-registered": {"some_key": True}},
+        )
+    assert raised.value.exit_code == 2
+    assert "not-registered" in str(raised.value)
+
+
 def test_convert_output_flag_writes_byte_identical_projection(tmp_path: Path, registry: BackendRegistry) -> None:
     """-o writes exactly what stdout would have received; absent -o is unchanged."""
     _register(registry, _descriptor("native-text", ("text/plain",)), content="converted paragraph")
@@ -1404,6 +1470,7 @@ def _descriptor(
     vram: float | None = None,
     ranges: bool = False,
     multi: bool = False,
+    accepted_options: tuple[str, ...] | None = None,
 ) -> BackendDescriptor:
     return BackendDescriptor(
         name=name,
@@ -1414,6 +1481,7 @@ def _descriptor(
             gpu_requirement=1.0 if gpu else 0.0,
             estimated_vram_gb=vram,
             optional_dependency_group=group,
+            accepted_options=accepted_options,
         ),
     )
 

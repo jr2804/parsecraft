@@ -97,11 +97,28 @@ successfully loaded descriptors.
 
 `BackendCapabilities` answers everything the CLI and a future planner need
 without importing backend code: supported formats, page-range and multi-page
-support, GPU requirement, estimated VRAM, the optional dependency group, and an
+support, GPU requirement, estimated VRAM, the optional dependency group, an
 optional `ModelAssetDescriptor` (model id, revision, licences, acceptance flag,
-size, quantization).
+size, quantization), and the constructor option keys the backend accepts
+(`accepted_options`).
 
 The registry `name` must match `^[a-z0-9][a-z0-9_-]*$`.
+
+## Declared options
+
+`accepted_options` is the backend's option surface: the keys it reads from
+`BackendConfig.options`. The registry checks a caller's keys against it before
+the backend is built, so an option the backend does not know is an error naming
+the key and the accepted set — not a silent no-op the caller reads as success
+(`--backend-option extract_vector_graphic=true` used to exit `0` and change
+nothing). `parsecraft convert` reports the same thing as a usage error (exit
+`2`) before it reads the document, so the mistake costs nothing.
+
+`None` means the backend declares no option surface: it stays permissive, which
+is what keeps a third-party backend working until it declares its own keys.
+`()` declares that the backend accepts no option at all — a declaration like any
+other. The pipeline's own `offline` key is injected into every backend's map and
+is therefore accepted by every backend; a caller may not set it.
 
 ## Related pages
 

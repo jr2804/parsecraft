@@ -44,6 +44,9 @@ CAPABILITIES = BackendCapabilities(
     convert_extra=None,  # ...so conversion crosses no extra boundary either
     model_asset=None,  # local Rust library; no weights downloaded
     delegated_analysis=True,  # analyze() is pdf-inspector's own classifier
+    # No constructor option of ours: the offline state is the pipeline's key,
+    # not a caller option (pc-23b).
+    accepted_options=(),
 )
 
 DESCRIPTOR = BackendDescriptor(

@@ -114,6 +114,13 @@ basenames may repeat across groups (`cli/test_config.py` vs
   `zensical-ui` package, no material fallback is installed, and the installed
   `markdown-exec` carries the theme API. The failure mode is an import-time
   crash, so the guard is an import, not a rendering.
+- `tests/backends/test_backend_options.py` — the declared option surface
+  (pc-23b): every built-in backend declares the constructor option keys it
+  accepts, a declared key is accepted while its one-letter-short typo is not,
+  and the registry rejects an unknown key BEFORE the factory runs (a library
+  caller is guarded, not only the CLI). The built-ins are read from the
+  project's own entry points in `pyproject.toml`, so a third-party backend
+  installed in the same env does not fail the test.
 - `test_rule9_guard.py` — the rule 9 publish guard (`scripts/rule9_guard.py`):
   the matcher must catch a denied name in every inflection and must not fire
   on the generic wording the rewrite produced, and a missing or empty

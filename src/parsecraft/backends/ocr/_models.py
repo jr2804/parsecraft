@@ -264,6 +264,18 @@ SURYA_ASSET = ModelAssetDescriptor(
 )
 
 
+#: The constructor option keys the OCR family accepts (pc-23b). ``runtime``
+#: selects the inference runtime; the key set is a DECLARATION, so an option
+#: the backend does not know is an error instead of a silent no-op. The names
+#: live here, in the light capabilities module, and the adapter reads them
+#: from here — one owner, no drift.
+RUNTIME_OPTION = "runtime"
+OCR_OPTION_KEYS: tuple[str, ...] = (RUNTIME_OPTION,)
+#: The long-horizon backend additionally accepts a per-call page ceiling.
+MAX_PAGES_OPTION = "max_pages_per_call"
+UNLIMITED_OPTION_KEYS: tuple[str, ...] = (*OCR_OPTION_KEYS, MAX_PAGES_OPTION)
+
+
 def ocr_capabilities(
     *,
     asset: ModelAssetDescriptor | None,
@@ -275,6 +287,7 @@ def ocr_capabilities(
     languages: tuple[str, ...] = (),
     supported_formats: tuple[str, ...] = OCR_FORMATS,
     required_engine: str | None = None,
+    accepted_options: tuple[str, ...] = OCR_OPTION_KEYS,
 ) -> BackendCapabilities:
     """Build the capability record shared by a factory descriptor and its backend.
 
@@ -303,6 +316,7 @@ def ocr_capabilities(
         model_asset=asset,
         languages=languages,
         required_engine=required_engine,
+        accepted_options=accepted_options,
     )
 
 
@@ -330,6 +344,7 @@ UNLIMITED_CAPABILITIES = ocr_capabilities(
     convert_extra=UNLIMITED.extra,
     supports_multi_page=True,
     estimated_vram_gb=UNLIMITED.vram_gb,
+    accepted_options=UNLIMITED_OPTION_KEYS,
 )
 
 QIANFAN_CAPABILITIES = ocr_capabilities(
@@ -437,6 +452,9 @@ TESSERACT_CAPABILITIES = ocr_capabilities(
     supports_multi_page=True,
     estimated_vram_gb=None,
     languages=TESSERACT_LANGUAGES,
+    # The engine backend takes no constructor option: the tessdata language set
+    # is declared, not settable (pc-23b).
+    accepted_options=(),
     supported_formats=TESSERACT_FORMATS,
     required_engine=TESSERACT_ENGINE,
 )

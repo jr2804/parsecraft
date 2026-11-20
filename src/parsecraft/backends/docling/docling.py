@@ -75,6 +75,26 @@ DOCLING_FORMATS: tuple[str, ...] = (
     _DOCX,
 )
 
+#: ``DocumentConverter`` keywords this adapter forwards from
+#: ``BackendConfig.options`` (``--backend-option do_ocr=false`` and friends).
+#: Only these are forwarded — a curated subset, not the ~80-key constructor
+#: surface, so the documented contract stays small and upstream additions do
+#: not silently become our API (same rule as the liteparse option table).
+#: The value is the type the option must coerce to. The table lives HERE, in
+#: the light module, because its keys are also the DECLARATION the registry
+#: checks a caller's keys against before the backend is built (pc-23b).
+DOCLING_OPTION_KEYS: dict[str, type] = {
+    "do_ocr": bool,
+    "do_table_structure": bool,
+    "force_full_page_ocr": bool,
+    "keep_picture_images": bool,
+    "do_picture_classification": bool,
+    "do_code_enrichment": bool,
+    "do_formula_enrichment": bool,
+    "images_scale": float,
+    "ocr_lang": str,
+}
+
 _EXTRA = "docling"
 _IMPL_MODULE = "parsecraft.backends.docling._impl"
 
@@ -92,6 +112,7 @@ CAPABILITIES = BackendCapabilities(
     # docling.rs OCRs images and text-free pages on its own (OCR models are part
     # of the same one-time model fetch), so a scanned page can be routed here.
     ocr_capable=True,
+    accepted_options=tuple(DOCLING_OPTION_KEYS),
 )
 
 DESCRIPTOR = BackendDescriptor(

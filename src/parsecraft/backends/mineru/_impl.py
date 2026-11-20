@@ -47,6 +47,8 @@ from parsecraft.backends.mineru._layout import (
 )
 from parsecraft.backends.mineru.mineru import (
     DESCRIPTOR,
+    EFFORT_OPTION,
+    IMAGE_ANALYSIS_OPTION,
     MINERU_ASSET,
     MINERU_BACKEND_VERSION,
     MINERU_NAME,
@@ -680,7 +682,7 @@ def _raster(payload: bytes, number: int) -> bytes:
 
 
 def _effort(config: BackendConfig) -> MineruEffort:
-    raw = coerce_option_value(config.options.get("effort", _DEFAULT_EFFORT.value))
+    raw = coerce_option_value(config.options.get(EFFORT_OPTION, _DEFAULT_EFFORT.value))
     try:
         return MineruEffort(raw)
     except ValueError:
@@ -690,7 +692,7 @@ def _effort(config: BackendConfig) -> MineruEffort:
 
 
 def _image_analysis(config: BackendConfig) -> bool:
-    raw = coerce_option_value(config.options.get("image_analysis", False))
+    raw = coerce_option_value(config.options.get(IMAGE_ANALYSIS_OPTION, False))
     if not isinstance(raw, bool):
         msg = f"image_analysis option must be a boolean, got {type(raw).__name__}"
         raise BackendError(msg)

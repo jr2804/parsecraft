@@ -39,7 +39,7 @@ from parsecraft.backends.liteparse._tables import (
     VectorShapeLike,
     detect_table_regions,
 )
-from parsecraft.backends.liteparse.liteparse import DESCRIPTOR, LITEPARSE_BACKEND_VERSION
+from parsecraft.backends.liteparse.liteparse import DESCRIPTOR, LITEPARSE_BACKEND_VERSION, LITEPARSE_OPTION_KEYS
 from parsecraft.backends.options import coerce_option_value
 from parsecraft.backends.protocol import (
     AnalysisResult,
@@ -71,21 +71,6 @@ _PARSER_KWARGS: dict[str, object] = {
     "output_format": "markdown",
 }
 
-#: LiteParse constructor keywords a caller may set through ``BackendConfig.options``
-#: (``--backend-option extract_vector_graphics=true`` and friends). Only these are
-#: forwarded: the rest of the constructor surface is not ours to expose.
-#: ``extract_images`` is the one that changes the OUTPUT: it switches on the
-#: figure surface (pc-usi) — off by default, so nothing changes silently.
-_FORMAT_OPTION_KEYS: tuple[str, ...] = (
-    "extract_text_metadata",
-    "extract_vector_graphics",
-    "extract_blocks",
-    "extract_images",
-    "image_mode",
-    "keep_headers_footers",
-    "preserve_small_text",
-)
-
 
 @dataclass(slots=True)
 class _ParsedPage:
@@ -113,7 +98,7 @@ class LiteparseBackend:
     def __init__(self, config: BackendConfig) -> None:
         self._config = config
         self._option_kwargs: dict[str, str | int | float | bool] = {
-            key: _coerce_option(config.options[key]) for key in _FORMAT_OPTION_KEYS if key in config.options
+            key: _coerce_option(config.options[key]) for key in LITEPARSE_OPTION_KEYS if key in config.options
         }
         #: Texts emitted on earlier pages of this document, for running-header
         #: detection (a header repeats verbatim; markdown rendering strips them,

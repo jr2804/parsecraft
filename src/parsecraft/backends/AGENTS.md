@@ -53,6 +53,20 @@ registration + Python entry points) without editing this package.
   its own extra.
 - `BackendDescriptor` is pure data (no factory field); the registry binds
   descriptor↔factory internally.
+- **Every backend declares the option keys it accepts** (pc-23b):
+  `capabilities.accepted_options` is the declaration, and
+  `BackendRegistry.create` checks a caller's keys against it BEFORE the factory
+  runs — an option the backend does not know is a `BackendError` naming the key
+  and the accepted set, never a silent no-op. The CLI reports the same
+  sentence as a usage error (exit `2`) before it reads the document, so the
+  message has one wording in both places
+  (`backends.options.unknown_option_message`).
+  `accepted_options=None` means the backend declares no surface and stays
+  PERMISSIVE — the mode a third-party backend keeps working in until it
+  declares its own keys; `()` declares that it accepts none. Every built-in
+  backend declares (pinned by `tests/backends/test_backend_options.py`).
+  The pipeline's `offline` key is injected into every backend's map, so it is
+  accepted everywhere and is not a caller option.
 - `ConversionRequest` carries all bounds (page range, timeout, cancellation,
   output/context budgets) — backends must honor them or return a typed
   `PassFailure`.

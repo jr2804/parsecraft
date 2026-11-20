@@ -41,6 +41,7 @@ from parsecraft.backends.ocr._common import (
     tokenizer_load_kwargs,
 )
 from parsecraft.backends.ocr._models import (
+    MAX_PAGES_OPTION,
     OCR_BACKEND_VERSION,
     UNLIMITED,
     UNLIMITED_ASSET,
@@ -71,7 +72,6 @@ _DEFAULT_MAX_LENGTH = 32768
 #: The model separates pages inside one generation with this sentinel.
 _PAGE_SEPARATOR = "<PAGE>"
 #: Plan option: lower the per-call batch ceiling on constrained hardware.
-_MAX_PAGES_OPTION = "max_pages_per_call"
 
 
 class LongHorizonModel(Protocol):
@@ -155,9 +155,9 @@ class _UnlimitedBackend:
 
     def _batch_size(self) -> int:
         """Per-call page ceiling: option override, capped by the plan default."""
-        raw = self._config.options.get(_MAX_PAGES_OPTION, UNLIMITED_MAX_PAGES_PER_CALL)
+        raw = self._config.options.get(MAX_PAGES_OPTION, UNLIMITED_MAX_PAGES_PER_CALL)
         if not isinstance(raw, int) or raw < 1:
-            msg = f"{_MAX_PAGES_OPTION!r} must be a positive integer, got {raw!r}"
+            msg = f"{MAX_PAGES_OPTION!r} must be a positive integer, got {raw!r}"
             raise BackendError(msg)
         return min(raw, UNLIMITED_MAX_PAGES_PER_CALL)
 

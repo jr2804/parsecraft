@@ -16,9 +16,19 @@ string) read the same rule.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+
+from parsecraft.backends.errors import BackendError
+
 #: Tokens accepted as booleans, in the spellings operators actually type.
 _TRUE_TOKENS = frozenset({"true", "yes", "on"})
 _FALSE_TOKENS = frozenset({"false", "no", "off"})
+
+#: Option keys the PIPELINE injects into every backend's map. They are not
+#: backend constructor options: the executor sets them (the host's offline
+#: state), so every backend has to tolerate them. A caller may not set them —
+#: the CLI says so instead of letting a value that never has an effect through.
+RESERVED_OPTION_KEYS: frozenset[str] = frozenset({"offline"})
 
 
 def coerce_option_value(value: str | int | float | bool) -> str | int | float | bool:
@@ -46,3 +56,35 @@ def coerce_option_value(value: str | int | float | bool) -> str | int | float | 
         return float(value)
     except ValueError:
         return value
+
+
+def validate_options(backend: str, accepted: Sequence[str] | None, options: Mapping[str, object]) -> None:
+    """Reject an option the backend does not declare.
+
+    ``accepted`` is the backend's declared key set, or ``None`` for a backend
+    that declares none — the permissive mode a third-party backend stays in
+    until it declares its own surface. A declared backend accepts its own keys
+    plus the pipeline's reserved ones, and nothing else: an option that is
+    silently dropped is an option the caller believes was applied (pc-23b).
+    """
+    if accepted is None:
+        return
+    known = set(accepted) | RESERVED_OPTION_KEYS
+    for key in options:
+        if key not in known:
+            raise BackendError(unknown_option_message(backend, key, accepted))
+
+
+def unknown_option_message(backend: str, key: str, accepted: Sequence[str]) -> str:
+    """The one wording for an option a backend does not accept.
+
+    The CLI and the registry share it, so a caller sees the same sentence
+    whichever one caught the key (pc-23b).
+    """
+    known = ", ".join(sorted(accepted)) or "none"
+    return f"unknown option {key!r} for backend {backend!r}: accepted options are {known}"
+
+
+def reserved_option_message(key: str) -> str:
+    """The one wording for a pipeline-reserved option a caller tried to set."""
+    return f"option {key!r} is set by the pipeline, not by the caller"

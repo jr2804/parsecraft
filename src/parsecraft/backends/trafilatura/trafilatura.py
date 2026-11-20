@@ -34,6 +34,9 @@ CAPABILITIES = BackendCapabilities(
     optional_dependency_group=_EXTRA,
     convert_extra=_EXTRA,
     model_asset=None,  # asset-free: no weights to fetch (ADR-0006 does not apply)
+    # No constructor option of ours: the offline state is the pipeline's key,
+    # not a caller option (pc-23b).
+    accepted_options=(),
 )
 
 DESCRIPTOR = BackendDescriptor(

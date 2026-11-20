@@ -35,13 +35,18 @@ mapping is engine-independent.
   variable pointing at garbage), so no declared format needs LibreOffice
   and `create()` configures nothing.
 - **Constructor options are honoured (pc-fwn).** `BackendConfig.options`
-  reaches the engine through `_CONVERTER_OPTION_KEYS`, a curated subset of the
+  reaches the engine through `DOCLING_OPTION_KEYS`, a curated subset of the
   `DocumentConverter` keywords — not the ~80-key surface, so upstream additions
   do not silently become our API (liteparse's rule). Unknown keys RAISE: a
   dropped option looks like success, and an operator debugging a memory problem
   would be reading a config that never arrived. Booleans coerce through
   `backends.options.coerce_option_value` and are type-checked; `create()`
   validates eagerly, so a bad value fails before a conversion starts.
+- **The option table is the DECLARATION** (pc-23b): `DOCLING_OPTION_KEYS`
+  lives in the LIGHT module (`docling.py`), so the registry can check a
+  caller's keys against it without importing the engine, and its keys are the
+  accepted set the adapter forwards — one owner, no drift. Docling is no
+  longer the only backend that rejects an unknown key: every backend does.
 - **`offline` is injected into every backend's option map** by
   `pipeline/executor.py` and is NOT a `DocumentConverter` keyword — forwarding
   the map wholesale dies with `TypeError: … unexpected keyword argument

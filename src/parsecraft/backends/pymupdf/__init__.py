@@ -144,6 +144,7 @@ class _PymupdfFactory:
             supports_page_ranges=True,
             supports_multi_page=True,
             convert_extra="pymupdf",
+            accepted_options=(),
         ),
     )
 

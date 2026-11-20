@@ -46,9 +46,9 @@ from docling_core.types.doc.document import DoclingDocument, PictureItem, TableI
 from docling_rs import ConversionResult, DocumentConverter, DocumentStream  # ty: ignore[unresolved-import]
 
 from parsecraft import paths
-from parsecraft.backends.docling.docling import DESCRIPTOR, DOCLING_BACKEND_VERSION
+from parsecraft.backends.docling.docling import DESCRIPTOR, DOCLING_BACKEND_VERSION, DOCLING_OPTION_KEYS
 from parsecraft.backends.errors import BackendError
-from parsecraft.backends.options import coerce_option_value
+from parsecraft.backends.options import coerce_option_value, unknown_option_message
 from parsecraft.backends.protocol import (
     AnalysisResult,
     BackendConfig,
@@ -98,23 +98,6 @@ _LABEL_KINDS: dict[str, ChunkKind] = {
 
 _PDF_MEDIA_TYPE = "application/pdf"
 
-#: ``DocumentConverter`` keywords this adapter forwards from
-#: ``BackendConfig.options`` (``--backend-option do_ocr=false`` and friends).
-#: Only these are forwarded — a curated subset, not the ~80-key constructor
-#: surface, so the documented contract stays small and upstream additions do
-#: not silently become our API (same rule as ``liteparse._FORMAT_OPTION_KEYS``).
-#: The value is the type the option must coerce to.
-_CONVERTER_OPTION_KEYS: dict[str, type] = {
-    "do_ocr": bool,
-    "do_table_structure": bool,
-    "force_full_page_ocr": bool,
-    "keep_picture_images": bool,
-    "do_picture_classification": bool,
-    "do_code_enrichment": bool,
-    "do_formula_enrichment": bool,
-    "images_scale": float,
-    "ocr_lang": str,
-}
 #: Options the executor injects into every backend's map and that are NOT
 #: docling constructor keywords. ``pipeline/executor.py`` builds
 #: ``{"offline": offline, **backend_options}``, so forwarding the map wholesale
@@ -266,10 +249,11 @@ def converter_options(options: dict[str, str | int | float | bool]) -> dict[str,
     for key, raw in options.items():
         if key in _INJECTED_OPTION_KEYS:
             continue
-        expected = _CONVERTER_OPTION_KEYS.get(key)
+        expected = DOCLING_OPTION_KEYS.get(key)
         if expected is None:
-            accepted = ", ".join(sorted(_CONVERTER_OPTION_KEYS))
-            msg = f"unknown docling option {key!r}: accepted options are {accepted}"
+            # The same wording the registry uses (pc-23b): one message, so the
+            # direct-factory path and the registry path read the same.
+            msg = unknown_option_message("docling", key, tuple(DOCLING_OPTION_KEYS))
             raise BackendError(msg)
         resolved[key] = _typed_option(key, raw, expected)
     return resolved

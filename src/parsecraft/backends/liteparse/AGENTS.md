@@ -11,6 +11,11 @@ per-page paged convert. Pure-Python extras (no AGPL/GPL, no GPU).
   `extract_blocks`, `extract_images`, `image_mode`, `keep_headers_footers`,
   `preserve_small_text` (forwarded to the LiteParse constructor; everything
   else is not ours to expose).
+- **The option table is the DECLARATION** (pc-23b):
+  `LITEPARSE_OPTION_KEYS` lives in the LIGHT module (`liteparse.py`) and is
+  both the accepted set the registry checks against and the list the adapter
+  forwards — one owner, no drift. An unknown key raises instead of being
+  dropped silently.
 - **Item-level mapping is the default IR granularity for PDFs.** When
   `page.text_items` is present the adapter emits one chunk per logical unit
   (line → paragraph, font-derived heading level, running-header filter,

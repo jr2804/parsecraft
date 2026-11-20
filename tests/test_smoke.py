@@ -290,6 +290,7 @@ def test_backends_json_capability_schema_is_exact(monkeypatch: pytest.MonkeyPatc
         "ocr_capable",
         "languages",
         "required_engine",
+        "accepted_options",
     }
 
 

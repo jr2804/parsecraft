@@ -132,6 +132,13 @@ class BackendCapabilities(BaseModel):
     #: generic on purpose: routing compares it against the host's probed
     #: engines and special-cases no backend name (ADR-0008 decision 13).
     required_engine: str | None = None
+    #: The constructor option keys this backend accepts through
+    #: ``BackendConfig.options``. ``None`` (the default) means the backend does
+    #: not declare its option surface — the permissive mode a third-party
+    #: backend stays in until it declares one (pc-23b). ``()`` declares that
+    #: the backend accepts no option at all, which is a declaration like any
+    #: other: it makes an unknown key an error instead of a silent no-op.
+    accepted_options: tuple[str, ...] | None = None
 
 
 class BackendDescriptor(BaseModel):

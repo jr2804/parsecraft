@@ -68,6 +68,9 @@ CAPABILITIES = BackendCapabilities(
     # The binary is NOT a pip dependency (ADR-0005 d2), so the engine gate —
     # not an extra — is what keeps pandoc eligible only where it is installed.
     required_engine="pandoc",
+    # No constructor option of ours: the offline state is the pipeline's key,
+    # not a caller option (pc-23b).
+    accepted_options=(),
 )
 
 DESCRIPTOR = BackendDescriptor(

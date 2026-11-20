@@ -27,6 +27,7 @@ from parsecraft.backends.errors import (
     BackendLoadError,
     BackendNotFoundError,
 )
+from parsecraft.backends.options import validate_options
 from parsecraft.backends.protocol import (
     BackendConfig,
     BackendDescriptor,
@@ -142,9 +143,17 @@ class BackendRegistry:
         and VRAM admission belong to the caller, and the registry lock is
         never held across ``factory(config)`` — a multi-minute model load
         never blocks concurrent lookups or registrations.
+
+        The option map is validated against the backend's declaration BEFORE
+        the factory runs (pc-23b): an option the backend does not accept is an
+        error naming the key and the accepted set, not a silent no-op the
+        caller reads as success. A backend that declares no option surface
+        stays permissive, so a third-party backend keeps working.
         """
         factory = self._factory_for(name)
-        return factory(config if config is not None else BackendConfig(name=name))
+        resolved = config if config is not None else BackendConfig(name=name)
+        validate_options(name, factory.descriptor.capabilities.accepted_options, resolved.options)
+        return factory(resolved)
 
     @staticmethod
     def suffixes_for(descriptor: BackendDescriptor, *, installed_only: bool = True) -> set[str]:

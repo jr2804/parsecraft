@@ -396,7 +396,7 @@ def test_backend_without_options_uses_the_bare_converter(docling_stub: _State) -
 
 def test_unknown_option_is_rejected_naming_it(docling_stub: _State) -> None:
     """A silently ignored option looks like success, so it must raise (pc-fwn)."""
-    with pytest.raises(BackendError, match="unknown docling option 'do_ocrr'"):
+    with pytest.raises(BackendError, match="unknown option 'do_ocrr'"):
         docling_module.factory(BackendConfig(name="docling", options={"do_ocrr": False}))
 
 
