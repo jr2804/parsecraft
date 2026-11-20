@@ -140,7 +140,10 @@ Output is the Markdown projection (`parsecraft.ir.markdown.to_markdown`) or the
 with `--output`/`-o` (which leaves stdout empty). In the JSON, every page
 carries the `backend` whose output it holds — the per-page winner, which the
 trace alone cannot answer once multi-pass routing serves different pages from
-different backends. A first-use model download
+different backends — and the document-level `diagnostics` carry what the plan
+refused: a backend that could have served this source but did not, with the
+reason. Those records are echoed on **stderr** as warnings, so the default
+Markdown run says so too instead of degrading silently. A first-use model download
 prints one `downloading <model> (<size>) into <dir>` line to **stderr** before
 the fetch starts — informational only, no prompt and no flag. Supported suffixes come from the public
 `parsecraft.pipeline.MEDIA_TYPES` map: the text family (`.txt`, `.text`, `.md`,
@@ -406,6 +409,9 @@ without converting content (same backend selection as `convert`).
 Output lists the media type, source hash, page count, every page signal
 (`chars`, `images`, `blank`, `replacement`), any diagnostics, and the routing
 preview (`primary`, then per-page `intent`/`chosen`/`candidates` and reason).
+A backend the plan dropped is listed with the reason it was dropped
+(`excluded: <backend> — <reason>`), so a candidate that never ran is visible
+here and not only in the JSON plan.
 When no backend is eligible the line reads `routing: unavailable — <error>` and
 the command still exits `0`, because the analysis itself succeeded.
 

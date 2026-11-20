@@ -16,7 +16,15 @@ from parsecraft.cli import benchmark as benchmark_module
 from parsecraft.cli import inspect as inspect_module
 from parsecraft.cli import judges as judges_module
 from parsecraft.cli import models as models_module
-from parsecraft.cli.convert import _USAGE_EXIT_CODE, ConvertError, convert_source, render, warn_empty_output_notes, warn_text_encoding_notes
+from parsecraft.cli.convert import (
+    _USAGE_EXIT_CODE,
+    ConvertError,
+    convert_source,
+    render,
+    warn_empty_output_notes,
+    warn_excluded_backend_notes,
+    warn_text_encoding_notes,
+)
 from parsecraft.cli.errors import CliError
 from parsecraft.config import ConfigCheckReport, ConfigError
 from parsecraft.routing import RoutingPreference
@@ -246,6 +254,7 @@ def convert(
         raise typer.Exit(code=exc.exit_code) from exc
     warn_text_encoding_notes(document)
     warn_empty_output_notes(document)
+    warn_excluded_backend_notes(document)
     rendered = render(document, as_json=as_json)
     if output is None:
         typer.echo(rendered)

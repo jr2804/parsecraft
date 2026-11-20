@@ -88,6 +88,8 @@ def render_preview(preview: InspectPreview) -> list[str]:
     for route in preview.plan.pages:
         lines.append(f"  page {route.page_number}: intent={route.intent.value} chosen={route.chosen} candidates={','.join(route.candidates)}")
         lines.append(f"    reason: {route.reason}")
+    for item in preview.plan.excluded:
+        lines.append(f"  excluded: {item.backend} — {item.detail}")
     return lines
 
 

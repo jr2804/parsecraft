@@ -21,6 +21,7 @@ from parsecraft.backends.registry import default_registry
 from parsecraft.ir.models import DiagnosticLevel, PageSignal
 from parsecraft.routing import (
     DeterministicJudge,
+    EligibilityReason,
     Intent,
     JudgeViolationError,
     NoEligibleBackendError,
@@ -42,9 +43,11 @@ from parsecraft.routing.rules import (
     FeatureHints,
     can_degrade_to_native,
     classify_page,
+    exclusion,
     extract_hints,
     extraction_tier,
     in_intent_family,
+    is_actionable,
     is_hard_eligible,
     is_ocr,
     page_needs_ocr,
@@ -293,6 +296,111 @@ def test_missing_extra_is_ineligible() -> None:
     constraints = full_constraints(installed_extras=set())
     assert is_hard_eligible(make_desc("ocr-tele", ALL_FORMATS, group="ocr-tele"), constraints) is False
     assert is_hard_eligible(make_desc("native-text"), constraints) is True
+
+
+# ── the dropped backend is reported, not just absent (pc-mv0) ───────────────
+
+
+def test_a_dropped_backend_is_reported_with_the_group_that_is_missing() -> None:
+    """The regression this bead exists for: the evidence was an absence.
+
+    The docling episode (pc-2ho) shipped a document converted by another
+    parser because the docling extra was not installed — and nothing said so.
+    The plan now records the dropped candidate AND the reason, so the silence
+    is a name and an extra, not a missing candidate.
+    """
+    constraints = full_constraints(installed_extras=set(), formats={"application/pdf"})
+    analysis = make_analysis([make_signal(1)], 1)
+    backends = [make_desc("docling", ("application/pdf",), group="docling"), make_desc("native-pdf", ("application/pdf",))]
+    plan = plan_route(analysis, backends, constraints)
+
+    assert [(item.backend, item.reason) for item in plan.excluded] == [("docling", EligibilityReason.MISSING_OPTIONAL_DEPENDENCY)]
+    assert "docling" in plan.excluded[0].detail
+    assert plan.excluded[0].actionable is True
+    assert plan.primary == "native-pdf"  # the plan still serves the document
+
+
+def test_the_pinned_backend_message_names_the_reason_not_just_the_verdict() -> None:
+    """The old message said only that the pin failed, not what to do."""
+    constraints = full_constraints(installed_extras=set(), formats={"application/pdf"}, only_backend="docling")
+    analysis = make_analysis([make_signal(1)], 1)
+    with pytest.raises(NoEligibleBackendError) as raised:
+        plan_route(analysis, [make_desc("docling", ("application/pdf",), group="docling")], constraints)
+    assert "docling" in str(raised.value)
+    assert "not installed" in str(raised.value)
+
+
+def test_an_unregistered_pinned_backend_keeps_the_plain_message() -> None:
+    """No descriptor, no reason: the verdict stands on its own."""
+    constraints = full_constraints(formats={"text/plain"}, only_backend="not-a-backend")
+    analysis = make_analysis([make_signal(1)], 1)
+    with pytest.raises(NoEligibleBackendError) as raised:
+        plan_route(analysis, [make_desc("native-text")], constraints)
+    assert "not eligible for this source" in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("descriptor_kwargs", "constraint_kwargs", "expected"),
+    [
+        ({"name": "ocr-tele", "group": "ocr-tele"}, {"installed_extras": set()}, EligibilityReason.MISSING_OPTIONAL_DEPENDENCY),
+        ({"name": "ocr-tele", "group": "ocr-tele"}, {"allow_ocr": False}, EligibilityReason.OCR_DISABLED),
+        ({"name": "ocr-ovis", "gpu": True, "vram": 9.0, "group": "ocr-ovis"}, {}, EligibilityReason.GPU_UNAVAILABLE),
+        ({"name": "pymupdf", "formats": ("application/pdf",)}, {"formats": {"text/plain"}}, EligibilityReason.FORMAT_NOT_COVERED),
+        ({"name": "ocr-ovis", "gpu": True, "vram": 6.0, "group": "ocr-ovis", "with_asset": True}, {"offline": True}, EligibilityReason.MODEL_ASSET_UNAVAILABLE),
+        ({"name": "ocr-tesseract", "required_engine": "tesseract"}, {"engines": frozenset()}, EligibilityReason.ENGINE_MISSING),
+    ],
+)
+def test_every_rule_reports_its_own_reason(
+    descriptor_kwargs: dict[str, Any],
+    constraint_kwargs: dict[str, Any],
+    expected: EligibilityReason,
+) -> None:
+    """Each hard constraint has its own name, so the report says which one applied."""
+    name = str(descriptor_kwargs.pop("name"))
+    formats = descriptor_kwargs.pop("formats", ALL_FORMATS)
+    descriptor = make_desc(name, formats, **descriptor_kwargs)
+    reason = exclusion(descriptor, full_constraints(**constraint_kwargs))
+    assert reason is not None
+    assert reason.reason is expected
+
+
+def test_a_language_mismatch_reports_its_own_reason() -> None:
+    """A language request narrows backends that declare languages."""
+    descriptor = BackendDescriptor(
+        name="german-only",
+        capabilities=BackendCapabilities(supported_formats=["text/plain"], languages=("de",)),
+    )
+    reason = exclusion(descriptor, full_constraints(language="fr"))
+    assert reason is not None
+    assert reason.reason is EligibilityReason.LANGUAGE_NOT_SUPPORTED
+
+
+def test_a_missing_extra_is_actionable_only_when_the_backend_could_have_served_the_source() -> None:
+    """Advice about a conversion that would not have changed is noise."""
+    covers = make_desc("docling", ("application/pdf",), group="docling")
+    does_not_cover = make_desc("docling", ("text/plain",), group="docling")
+    constraints = full_constraints(installed_extras=set(), formats={"application/pdf"})
+
+    assert exclusion(covers, constraints) is not None
+    assert is_actionable(covers, constraints, EligibilityReason.MISSING_OPTIONAL_DEPENDENCY) is True
+    # The same backend on a source it could not read anyway: the extra was
+    # never the reason, so it is not advice.
+    assert is_actionable(does_not_cover, constraints, EligibilityReason.MISSING_OPTIONAL_DEPENDENCY) is False
+    # Only the missing extra is ever actionable.
+    assert is_actionable(covers, constraints, EligibilityReason.GPU_UNAVAILABLE) is False
+
+
+def test_the_exclusion_reason_does_not_change_the_eligibility_decision() -> None:
+    """The predicate and the reason are the same rules, read twice."""
+    descriptors = [
+        make_desc("native-text"),
+        make_desc("docling", ("application/pdf",), group="docling"),
+        make_desc("ocr-ovis", ALL_FORMATS, gpu=True, vram=9.0, group="ocr-ovis"),
+        make_desc("pymupdf", ("application/pdf",)),
+    ]
+    for constraints in (full_constraints(), full_constraints(installed_extras=set()), full_constraints(formats={"application/pdf"})):
+        for descriptor in descriptors:
+            assert is_hard_eligible(descriptor, constraints) is (exclusion(descriptor, constraints) is None)
 
 
 def test_gpu_vram_budget_rules() -> None:

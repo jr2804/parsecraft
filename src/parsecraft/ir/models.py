@@ -219,7 +219,12 @@ class ExtractedAsset(BaseModel):
 
 
 class Diagnostic(BaseModel):
-    """A recorded, non-fatal observation about a page."""
+    """A recorded, non-fatal observation about a page or the document.
+
+    A page-level diagnostic lives in ``PageResult.diagnostics``; a
+    document-level one lives in ``DocumentResult.diagnostics``. The level is
+    the severity of the observation, not of the document.
+    """
 
     level: DiagnosticLevel
     code: str = Field(min_length=1)
@@ -361,6 +366,11 @@ class DocumentResult(BaseModel):
     relations: list[CrossPageRelation] = Field(default_factory=list)
     trace: list[TraceEntry] = Field(default_factory=list)
     quality: list[QualitySignal] = Field(default_factory=list)
+    #: Document-level observations (page-level ones live on the page). They
+    #: carry what the document itself cannot show: a candidate the plan
+    #: dropped, and why (pc-mv0). The Markdown projection carries neither —
+    #: the CLI echoes the ones a reader needs on stderr.
+    diagnostics: list[Diagnostic] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _document_consistent(self) -> DocumentResult:

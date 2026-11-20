@@ -36,6 +36,10 @@ from them.
   `TraceEntry` couples `status=failed` ↔ `failure` bijectively.
 - `DocumentResult` enforces unique ascending pages, `page_count` consistency,
   and globally unique chunk ids (including nested children).
+- `DocumentResult.diagnostics` holds the document-level observations (the ones
+  belonging to no single page); page-level diagnostics live on the page. The
+  Markdown projection carries neither — the CLI echoes the ones a reader needs
+  on stderr.
 - `PageResult.backend` names the backend whose output the page carries (the
   winning pass of its page group, pc-5nn) — a per-page provenance fact the
   trace cannot carry once multi-pass routing serves different pages from

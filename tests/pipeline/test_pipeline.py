@@ -65,6 +65,7 @@ from parsecraft.pipeline.executor import (
     ALL_PASSES_FAILED_CODE,
     DEGRADED_EMPTY_OUTPUT_CODE,
     PIPELINE_TIMEOUT_CODE,
+    ROUTING_BACKEND_EXCLUDED_CODE,
     RequestOptions,
     _all_attempts_timed_out,
     _bounds_segment,
@@ -568,6 +569,41 @@ def test_a_page_no_pass_produced_carries_no_backend(monkeypatch: pytest.MonkeyPa
     add_stub(registry, make_descriptor("native-a"), convert_fn=fail_timeout)
     result = execute(make_analysis(2), registry, make_constraints(max_passes=1), make_source(), produced_at=PRODUCED)
     assert [page.backend for page in result.document.pages] == [None, None]
+
+
+# ── the dropped backend is on the document too (pc-mv0) ───────────────────
+
+
+def test_a_dropped_backend_is_recorded_on_the_document(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pages carry the winner; the document also carries what was refused."""
+    registry = make_registry(monkeypatch)
+    add_stub(registry, make_descriptor("native-a"))
+    add_stub(registry, make_descriptor("extra-b", group="extra-b"))
+    result = execute(make_analysis(1), registry, make_constraints(installed_extras=set()), make_source(), produced_at=PRODUCED)
+
+    diagnostics = result.document.diagnostics
+    assert [diagnostic.code for diagnostic in diagnostics] == [ROUTING_BACKEND_EXCLUDED_CODE]
+    assert "extra-b" in diagnostics[0].message
+    assert "extra-b" in diagnostics[0].message  # the backend, named
+    assert diagnostics[0].level is DiagnosticLevel.WARNING  # installable: actionable
+
+
+def test_an_exclusion_that_is_not_actionable_stays_off_the_document(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A backend that could not have served this source is not a fact about the host.
+
+    The plan keeps every dropped candidate; the document carries the ones the
+    host could have run, so a CSV reader on a PDF does not become a warning.
+    """
+    registry = make_registry(monkeypatch)
+    add_stub(registry, make_descriptor("native-a"))
+    add_stub(registry, make_descriptor("extra-b", group="extra-b"))
+    add_stub(registry, make_descriptor("pdf-a", formats=("application/pdf",)))
+    result = execute(make_analysis(1), registry, make_constraints(installed_extras=set(), formats={"application/pdf"}), make_source(), produced_at=PRODUCED)
+
+    assert result.document.diagnostics == []
+    # The plan still records them, with the reason.
+    assert {item.backend for item in result.plan.excluded} >= {"extra-b", "native-a"}
+    assert all(item.actionable is False for item in result.plan.excluded)
 
 
 def test_aggregates_metadata_format_and_trace(monkeypatch: pytest.MonkeyPatch) -> None:

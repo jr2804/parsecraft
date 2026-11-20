@@ -345,6 +345,27 @@ def test_convert_json_names_the_backend_that_produced_each_page(tmp_path: Path, 
     assert [page["backend"] for page in payload["pages"]] == ["native-text"]
 
 
+def test_convert_warns_about_a_backend_dropped_for_a_missing_extra(tmp_path: Path, registry: BackendRegistry) -> None:
+    """The human channel: a silent degradation becomes one stderr line (pc-mv0)."""
+    _register(registry, _descriptor("native-text", ("text/plain",)), content="converted paragraph")
+    _register(registry, _descriptor("extra-back", ("text/plain",), group="extra-back"))
+    result = runner.invoke(app, ["convert", str(_source_file(tmp_path))])
+    assert result.exit_code == 0
+    assert "extra-back was excluded" in _text(result)
+    assert "not installed" in _text(result)
+
+
+def test_convert_json_carries_the_dropped_backends(tmp_path: Path, registry: BackendRegistry) -> None:
+    """The record is on the IR, so the JSON surface ships it (pc-mv0)."""
+    _register(registry, _descriptor("native-text", ("text/plain",)), content="converted paragraph")
+    _register(registry, _descriptor("extra-back", ("text/plain",), group="extra-back"))
+    result = runner.invoke(app, ["convert", str(_source_file(tmp_path)), "--json"])
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert [diagnostic["code"] for diagnostic in payload["diagnostics"]] == ["routing-backend-excluded"]
+    assert "extra-back" in payload["diagnostics"][0]["message"]
+
+
 def test_convert_output_flag_writes_byte_identical_projection(tmp_path: Path, registry: BackendRegistry) -> None:
     """-o writes exactly what stdout would have received; absent -o is unchanged."""
     _register(registry, _descriptor("native-text", ("text/plain",)), content="converted paragraph")

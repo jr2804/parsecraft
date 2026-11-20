@@ -77,6 +77,12 @@ a `DocumentResult` with `TraceEntry` records — no silent drops.
   carries no quality signals, so the CLI echoes these on stderr via
   `cli.convert.warn_empty_output_notes` — the human channel, same shape as the
   text-encoding notes.
+- **The dropped candidates reach the document** (pc-mv0): the executor turns
+  the plan's actionable exclusions into document-level
+  `routing-backend-excluded` diagnostics (the pages carry the winner and the
+  trace the attempts, so nothing else shows what the plan refused). Only the
+  actionable ones — the plan keeps the complete list for
+  `parsecraft inspect --json`.
 - One backend instance at a time (8 GB VRAM ceiling): instances are created
   per attempt and dropped (`del backend`) before the next one — no pool.
   Marked with a `ponytail:` comment at the creation site.

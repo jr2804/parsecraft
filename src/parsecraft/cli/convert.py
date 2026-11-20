@@ -28,7 +28,7 @@ from parsecraft.cli.errors import CliError
 from parsecraft.config import ConfigError
 from parsecraft.environment import EnvironmentInfo, constraints_from_environment, cuda_runtime_note, probe_environment
 from parsecraft.ir import DocumentResult, to_markdown
-from parsecraft.ir.models import PassFailure
+from parsecraft.ir.models import DiagnosticLevel, PassFailure
 from parsecraft.pipeline import execute, pipeline_failure
 from parsecraft.pipeline.analysis import (
     NoAnalyzerError,
@@ -38,7 +38,7 @@ from parsecraft.pipeline.analysis import (
     media_type_for,
     sniff_text_plain,
 )
-from parsecraft.pipeline.executor import DEGRADED_EMPTY_OUTPUT_CODE, RequestOptions
+from parsecraft.pipeline.executor import DEGRADED_EMPTY_OUTPUT_CODE, ROUTING_BACKEND_EXCLUDED_CODE, RequestOptions
 from parsecraft.providers._endpoints import override_endpoint, select_judge_spec, select_text_classifier_spec
 from parsecraft.routing import (
     JudgeViolationError,
@@ -447,6 +447,25 @@ def warn_empty_output_notes(document: DocumentResult) -> None:
             continue
         seen.add(key)
         typer.echo(f"warning: page {signal.page_number}: {signal.detail}", err=True)
+
+
+def warn_excluded_backend_notes(document: DocumentResult) -> None:
+    """Echo each actionable exclusion once on stderr (pc-mv0).
+
+    The Markdown projection carries no diagnostics, so a backend the plan
+    dropped for a missing extra would reach a default CLI user as a document
+    that simply used another parser. ``convert --json`` already ships the
+    records (they live on the IR), and library callers read them there; this is
+    the human channel, the same shape as :func:`warn_empty_output_notes`.
+
+    Only the actionable ones are echoed: a backend that could not have served
+    this source anyway is not advice, it is a fact about the host.
+    """
+    excluded = [
+        diagnostic for diagnostic in document.diagnostics if diagnostic.code == ROUTING_BACKEND_EXCLUDED_CODE and diagnostic.level is DiagnosticLevel.WARNING
+    ]
+    for diagnostic in excluded:
+        typer.echo(f"warning: {diagnostic.message}", err=True)
 
 
 def build_constraints(

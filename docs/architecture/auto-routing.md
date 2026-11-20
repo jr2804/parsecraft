@@ -189,6 +189,16 @@ beyond it — no design or code exists for either.
   behind a native-capable one, and an OCR page keeps a harness in front of a
   scan-reading parser whenever a harness is eligible (an injected judge cannot
   promote the parser; naming it with `--backend` still can).
+- **A dropped backend is reported, not just absent.** Each rule that rejects a
+  candidate names itself (`missing-optional-dependency`, `gpu-unavailable`,
+  `format-not-covered`, `model-asset-unavailable`, `language-not-supported`,
+  `engine-missing`, `ocr-disabled`), and `RoutingPlan.excluded` carries the
+  backend and its reason. `parsecraft inspect` prints them beside the plan.
+  When the missing fact is one the host could supply for *this* source — an
+  extra that is not installed — the conversion says so too: the document gains
+  a `routing-backend-excluded` diagnostic, and the CLI echoes it on stderr.
+  A backend that could not have served the source anyway is not advice, so it
+  stays in the plan and out of the document.
 - **Ranking preference.** `RoutingConstraints.preference` (`speed` | `balanced`
   | `quality`, default `balanced`) is a *ranking* axis, never a filter: it
   reorders candidates inside the family the rules already chose and cannot move

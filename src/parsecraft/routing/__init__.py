@@ -19,6 +19,8 @@ from parsecraft.routing.judge import (
 )
 from parsecraft.routing.language import LanguageDetector
 from parsecraft.routing.models import (
+    EligibilityReason,
+    Exclusion,
     Intent,
     JudgeViolationError,
     NoEligibleBackendError,
@@ -32,6 +34,8 @@ from parsecraft.routing.planner import plan_route
 
 __all__ = [
     "DeterministicJudge",
+    "EligibilityReason",
+    "Exclusion",
     "Intent",
     "JudgeCacheIdentity",
     "JudgeViolationError",

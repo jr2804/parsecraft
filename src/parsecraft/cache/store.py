@@ -20,7 +20,7 @@ from parsecraft.ir.models import DocumentResult
 from parsecraft.paths import conversions_cache_dir
 
 #: Envelope schema version — a format change yields a miss, never a mis-read.
-CACHE_SCHEMA_VERSION = 3  # v3: PageResult.backend carries the winning pass (pc-5nn)
+CACHE_SCHEMA_VERSION = 4  # v4: DocumentResult.diagnostics carries the dropped backends (pc-mv0)
 
 _CACHE_DIR_ENV = "PARSECRAFT_CACHE_DIR"
 _KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")

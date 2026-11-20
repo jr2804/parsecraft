@@ -140,6 +140,19 @@ def test_render_preview_plan_lines(tmp_path: Path, offline_probe: None) -> None:
     assert "reason:" in joined
 
 
+def test_render_preview_names_the_dropped_backends(tmp_path: Path, offline_probe: None) -> None:
+    """A backend the plan refused is shown, with the reason (pc-mv0)."""
+    registry = BackendRegistry()
+    registry.register("native-text", _StubFactory(_descriptor()))
+    registry.register("extra-back", _StubFactory(_descriptor(name="extra-back", group="extra-back")))
+    preview = inspect_module.inspect_source(_source_file(tmp_path), registry)
+    assert preview.plan is not None
+    lines = inspect_module.render_preview(preview)
+    joined = "\n".join(lines)
+    assert "excluded: extra-back" in joined
+    assert "not installed" in joined
+
+
 def test_render_preview_error_line(tmp_path: Path, offline_probe: None) -> None:
     preview = inspect_module.inspect_source(_source_file(tmp_path), _registry(emit_signals=False))
     assert "routing: unavailable" in "\n".join(inspect_module.render_preview(preview))

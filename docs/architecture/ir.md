@@ -27,7 +27,7 @@ breaking schema changes.
 
 | Type | Role |
 | ---- | ---- |
-| `DocumentResult` | Root of the IR: metadata, pages, relations, trace, quality |
+| `DocumentResult` | Root of the IR: metadata, pages, relations, trace, quality, document-level diagnostics |
 | `DocumentMetadata` | Source URI, `sha256` source hash, format, page count, versions, timestamp |
 | `PageResult` | One page: blocks in reading order, detected regions, assets, diagnostics, and the `backend` whose output it carries |
 | `StructuredChunk` | One typed content unit: `kind`, `content`, `page_number`, `reading_order`, `metadata` |
@@ -36,6 +36,10 @@ breaking schema changes.
 | `Diagnostic` | A recorded, non-fatal observation with a `level` and `code` |
 | `PassFailure` | Typed failure record: code, pass kind, page range, backend, budget, elapsed, detail |
 | `TraceEntry` | One recorded pass: kind, backend, status, page range, elapsed, settings, failure |
+
+`DocumentResult.diagnostics` holds the document-level observations — the ones
+that belong to no single page, such as a candidate the plan dropped for a
+missing extra. Page-level diagnostics live on the page.
 
 `PageResult.backend` names the backend whose output the page carries — the
 winning pass of its page group. It answers a per-page question the trace

@@ -7,6 +7,23 @@ from enum import StrEnum
 from pydantic import BaseModel, Field, model_validator
 
 
+class EligibilityReason(StrEnum):
+    """Which code-owned hard constraint dropped a candidate.
+
+    One member per rule :func:`parsecraft.routing.rules.exclusion` applies, in
+    the order the rules are evaluated. The reason is a reportable fact: a
+    candidate that never ran is otherwise invisible (pc-mv0).
+    """
+
+    MISSING_OPTIONAL_DEPENDENCY = "missing-optional-dependency"
+    OCR_DISABLED = "ocr-disabled"
+    GPU_UNAVAILABLE = "gpu-unavailable"
+    FORMAT_NOT_COVERED = "format-not-covered"
+    MODEL_ASSET_UNAVAILABLE = "model-asset-unavailable"
+    LANGUAGE_NOT_SUPPORTED = "language-not-supported"
+    ENGINE_MISSING = "engine-missing"
+
+
 class Intent(StrEnum):
     """What a page needs: native extraction or a specific OCR flavor."""
 
@@ -31,6 +48,25 @@ class RoutingPreference(StrEnum):
 
 class RoutingError(Exception):
     """Base class for all routing-harness failures."""
+
+
+class Exclusion(BaseModel):
+    """One candidate the hard constraints dropped, and why.
+
+    The record of an outcome that happened: the backend was registered, it
+    could have served the source, and the plan refused it (pc-mv0). Without it
+    the only evidence of a dropped backend is its absence.
+    """
+
+    backend: str = Field(min_length=1)
+    reason: EligibilityReason
+    #: Human-readable detail, naming the fact that decided it (the extra, the
+    #: engine, the format) in the vocabulary the routing docs use.
+    detail: str = Field(min_length=1)
+    #: Whether supplying the one missing fact would admit this backend for
+    #: this source. A missing extra on a backend that could not have served the
+    #: source anyway is not actionable — the extra was never the reason.
+    actionable: bool = False
 
 
 class NoEligibleBackendError(RoutingError):
@@ -145,3 +181,7 @@ class RoutingPlan(BaseModel):
 
     primary: str = Field(min_length=1)
     pages: list[PageRoute] = Field(min_length=1)
+    #: The candidates the hard constraints dropped, with the reason each was
+    #: dropped (pc-mv0). A backend that never ran is an outcome, not an
+    #: absence: this is where the evidence lives.
+    excluded: list[Exclusion] = Field(default_factory=list)

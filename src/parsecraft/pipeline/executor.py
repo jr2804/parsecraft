@@ -75,6 +75,13 @@ PIPELINE_TIMEOUT_CODE = "pipeline-timeout"
 #: empty page is a valid document.
 DEGRADED_EMPTY_OUTPUT_CODE = "degraded-empty-output"
 
+#: Document-level diagnostic naming a candidate the hard constraints dropped
+#: (pc-mv0). The pages carry the winner and the trace carries the attempts;
+#: what the plan refused to admit is in neither, so it is recorded here.
+#: ``WARNING`` marks the actionable case (a missing extra the host could have
+#: installed for this source), ``INFO`` the merely true ones.
+ROUTING_BACKEND_EXCLUDED_CODE = "routing-backend-excluded"
+
 
 class CacheProtocol(Protocol):
     """Injectable conversion-cache seam (see ``parsecraft.cache``)."""
@@ -165,7 +172,13 @@ def execute(
         produced_at=produced_at if produced_at is not None else utcnow(),
         package_version=_package_version(),
     )
-    document = DocumentResult(metadata=metadata, pages=pages, trace=trace, quality=_document_quality(plan, pages, trace, registry))
+    document = DocumentResult(
+        metadata=metadata,
+        pages=pages,
+        trace=trace,
+        quality=_document_quality(plan, pages, trace, registry),
+        diagnostics=_excluded_diagnostics(plan),
+    )
     if cache is not None and key is not None and pipeline_failure(document) is None:
         cache.put(key, document)
     return PipelineResult(document=document, plan=plan, groups=groups)
@@ -200,6 +213,31 @@ def _document_quality(
     if failure is not None:
         quality.append(_all_passes_failed_signal(failure, len(pages)))
     return quality
+
+
+def _excluded_diagnostics(plan: RoutingPlan) -> list[Diagnostic]:
+    """The candidates the host could have run but did not, as document records.
+
+    A dropped backend is an outcome that happened: it was registered, it could
+    have served the source, and the plan refused it (pc-mv0). The pages carry
+    the winner and the trace carry the attempts — neither shows what was
+    refused, so the document records it.
+
+    Only the ACTIONABLE exclusions are recorded. A backend that could not have
+    served this source anyway (a CSV reader on a PDF) is not a fact about the
+    host, and a document-level list of those is noise; the plan keeps the
+    complete list, so ``parsecraft inspect --json`` still shows every dropped
+    candidate with its reason.
+    """
+    return [
+        Diagnostic(
+            level=DiagnosticLevel.WARNING,
+            code=ROUTING_BACKEND_EXCLUDED_CODE,
+            message=f"{item.backend} was excluded: {item.detail}",
+        )
+        for item in plan.excluded
+        if item.actionable
+    ]
 
 
 def _total_failure(pages: Sequence[PageResult], trace: Sequence[TraceEntry]) -> PassFailure | None:

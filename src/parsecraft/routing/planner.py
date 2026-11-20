@@ -8,6 +8,7 @@ from parsecraft.backends.protocol import AnalysisResult, BackendDescriptor
 from parsecraft.ir.models import PageSignal
 from parsecraft.routing.judge import DeterministicJudge, RoutingJudge, page_context
 from parsecraft.routing.models import (
+    Exclusion,
     Intent,
     JudgeViolationError,
     NoEligibleBackendError,
@@ -20,10 +21,11 @@ from parsecraft.routing.rules import (
     can_degrade_to_native,
     classify_page,
     degradation_for,
+    exclusion,
     extract_hints,
     extraction_tier,
     in_intent_family,
-    is_hard_eligible,
+    is_actionable,
     is_ocr,
 )
 
@@ -49,13 +51,13 @@ def plan_route(
     if not analysis.signals:
         raise RoutingError("analysis carries no page signals to route")
     active_judge: RoutingJudge = judge if judge is not None else DeterministicJudge(constraints.preference, frozenset(constraints.installed_extras))
-    eligible = [descriptor for descriptor in sorted(backends, key=lambda d: d.name) if is_hard_eligible(descriptor, constraints)]
+    eligible, excluded = _partition(backends, constraints)
     if constraints.only_backend is not None:
         # A pin is a hard filter: pages it cannot serve fail loudly (pc-4u7,
         # polqa-re). Content is not coverage — a blank page still degrades.
         pinned = [descriptor for descriptor in eligible if descriptor.name == constraints.only_backend]
         if not pinned:
-            raise NoEligibleBackendError(None, f"pinned backend {constraints.only_backend!r} is not eligible for this source")
+            raise NoEligibleBackendError(None, _pinned_detail(constraints.only_backend, excluded))
         eligible = pinned
     if not eligible:
         raise NoEligibleBackendError(None, "no backend satisfies the hard constraints")
@@ -116,7 +118,48 @@ def plan_route(
                 degradation_score=degradation_score,
             )
         )
-    return RoutingPlan(primary=_primary(pages), pages=pages)
+    return RoutingPlan(primary=_primary(pages), pages=pages, excluded=excluded)
+
+
+def _partition(
+    backends: Sequence[BackendDescriptor],
+    constraints: RoutingConstraints,
+) -> tuple[list[BackendDescriptor], list[Exclusion]]:
+    """Split the registered backends into the eligible ones and the dropped ones.
+
+    The dropped ones keep their reason (pc-mv0): a backend that never ran is an
+    outcome the plan records, not an absence the reader has to infer.
+    """
+    eligible: list[BackendDescriptor] = []
+    excluded: list[Exclusion] = []
+    for descriptor in sorted(backends, key=lambda d: d.name):
+        reason = exclusion(descriptor, constraints)
+        if reason is None:
+            eligible.append(descriptor)
+            continue
+        excluded.append(
+            Exclusion(
+                backend=reason.backend,
+                reason=reason.reason,
+                detail=reason.detail,
+                actionable=is_actionable(descriptor, constraints, reason.reason),
+            )
+        )
+    return eligible, excluded
+
+
+def _pinned_detail(name: str, excluded: Sequence[Exclusion]) -> str:
+    """Why the pinned backend is not eligible — the reason, not just the verdict.
+
+    "is not eligible for this source" told the operator that the pin failed
+    and nothing about what to do; the exclusion's detail names the missing
+    extra, the absent engine, the uncovered format (pc-mv0).
+    """
+    detail = f"pinned backend {name!r} is not eligible for this source"
+    for item in excluded:
+        if item.backend == name:
+            return f"{detail}: {item.detail}"
+    return detail
 
 
 def _apply_preference(order: list[str], family: list[BackendDescriptor], intent: Intent, constraints: RoutingConstraints) -> list[str]:

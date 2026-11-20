@@ -53,6 +53,17 @@ identical plan.
   operator installed (ADR-0010 amendment 3). It applies to every
   non-`NATIVE` intent and deliberately exempts `preferred_backend`: naming a
   backend with `--backend` is the caller's own choice, not a judge's verdict.
+- **A dropped candidate is recorded, not just absent** (pc-mv0):
+  `rules.exclusion(descriptor, constraints)` returns the reason the code-owned
+  constraints refused a candidate (one `EligibilityReason` per rule, in
+  evaluation order) or `None`; `is_hard_eligible` is that answer read as a
+  bool, so the decision and the reason cannot drift. `RoutingPlan.excluded`
+  carries every refused candidate with its reason, and `Exclusion.actionable`
+  marks the case where supplying the one missing fact would have admitted the
+  backend for THIS source — a missing extra on a backend that could not have
+  served the source anyway is not actionable, and the flag is what keeps the
+  document-level report free of advice that would not have changed the
+  conversion.
 - Feature hints are document-level diagnostics codes
   `feature:tables` / `feature:equations` / `feature:figures` (or
   `image_count` mass ≥ `HEAVY_IMAGE_COUNT`); backends/tests emit them.

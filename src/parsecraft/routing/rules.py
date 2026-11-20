@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from parsecraft.backends.protocol import GPU_REQUIRED, AnalysisResult, BackendDescriptor
 from parsecraft.ir.models import PageSignal
-from parsecraft.routing.models import Intent, RoutingConstraints
+from parsecraft.routing.models import EligibilityReason, Exclusion, Intent, RoutingConstraints
 
 #: A page with fewer text characters than this is not natively usable.
 NATIVE_MIN_TEXT_CHARS = 40
@@ -95,35 +95,88 @@ def extract_hints(analysis: AnalysisResult) -> FeatureHints:
 
 def is_hard_eligible(descriptor: BackendDescriptor, constraints: RoutingConstraints) -> bool:
     """Code-owned hard constraints — never delegated to a judge."""
+    return exclusion(descriptor, constraints) is None
+
+
+def is_actionable(descriptor: BackendDescriptor, constraints: RoutingConstraints, reason: EligibilityReason) -> bool:
+    """Whether supplying the one missing fact would admit this backend here.
+
+    A missing extra on a backend that could not have served this source anyway
+    is not actionable: the extra was never the reason, and telling the user to
+    install it would be advice about a conversion that would not have changed.
+    The test is a second eligibility run with that one fact supplied.
+    """
+    if reason is not EligibilityReason.MISSING_OPTIONAL_DEPENDENCY:
+        return False
+    return exclusion(descriptor, constraints, assume=reason) is None
+
+
+def exclusion(
+    descriptor: BackendDescriptor,
+    constraints: RoutingConstraints,
+    *,
+    assume: EligibilityReason | None = None,
+) -> Exclusion | None:
+    """Why this candidate is ineligible, or ``None`` when it is eligible.
+
+    The same rules :func:`is_hard_eligible` applies, in the same order, with the
+    FIRST failing rule reported — the eligibility decision is unchanged, and the
+    reason is now a fact the caller can show (pc-mv0).
+
+    ``assume`` names one rule to pretend the host satisfies. It answers "would
+    this backend have served the source if that one thing were there?", which
+    is what separates an actionable exclusion (the extra is missing, install it)
+    from a merely true one (the backend could not have served this source
+    anyway).
+    """
     capabilities = descriptor.capabilities
-    ocr_allowed = constraints.allow_ocr or not is_ocr(descriptor)
     group = capabilities.optional_dependency_group
-    extra_installed = group is None or group in constraints.installed_extras
+    formats = set(capabilities.supported_formats)
+    model_asset = capabilities.model_asset
+    found: Exclusion | None = None
+    if not (constraints.allow_ocr or not is_ocr(descriptor)):
+        found = _exclusion(descriptor, EligibilityReason.OCR_DISABLED, "OCR backends are disabled for this run")
+    elif group is not None and group not in constraints.installed_extras and assume is not EligibilityReason.MISSING_OPTIONAL_DEPENDENCY:
+        found = _exclusion(descriptor, EligibilityReason.MISSING_OPTIONAL_DEPENDENCY, f"optional dependency {group!r} is not installed")
     # Only a HARD GPU requirement gates here: a CPU-capable backend stays
     # eligible without a GPU (a slow answer beats no answer), while a hard one
     # is dropped unless the runtime can actually use the GPU *and* fits budget.
-    gpu_ok = capabilities.gpu_requirement < GPU_REQUIRED or (
-        constraints.gpu_usable and capabilities.estimated_vram_gb is not None and capabilities.estimated_vram_gb <= constraints.vram_budget_gb
-    )
-    formats_covered = not constraints.formats or constraints.formats.issubset(set(capabilities.supported_formats))
-    model_asset = capabilities.model_asset
+    elif not (
+        capabilities.gpu_requirement < GPU_REQUIRED
+        or (constraints.gpu_usable and capabilities.estimated_vram_gb is not None and capabilities.estimated_vram_gb <= constraints.vram_budget_gb)
+    ):
+        found = _exclusion(descriptor, EligibilityReason.GPU_UNAVAILABLE, "it needs a usable GPU within the VRAM budget")
+    elif constraints.formats and not constraints.formats.issubset(formats):
+        missing = sorted(constraints.formats - formats)
+        found = _exclusion(descriptor, EligibilityReason.FORMAT_NOT_COVERED, f"it does not cover {', '.join(missing)}")
     # Offline excludes DOWNLOADS, not assets (pc-m0k): a backend whose pinned
     # weights are verified present in the managed cache needs no network, so it
     # stays eligible when offline is declared. The verified-present fact is the
     # probe's pc-u4q marker semantics; anything not verified present counts as
     # absent (fail-safe) and is left to the convert-time pre-attempt refusal.
-    offline_ok = not constraints.offline or model_asset is None or f"{model_asset.model_id}@{model_asset.model_revision}" in constraints.cached_assets
-    declared_languages = capabilities.languages
+    elif constraints.offline and model_asset is not None and f"{model_asset.model_id}@{model_asset.model_revision}" not in constraints.cached_assets:
+        found = _exclusion(
+            descriptor,
+            EligibilityReason.MODEL_ASSET_UNAVAILABLE,
+            f"model asset {model_asset.model_id}@{model_asset.model_revision} is not in the cache",
+        )
     # A language request only narrows backends that DECLARE languages:
     # language-agnostic candidates (native included) are never excluded.
-    language_ok = constraints.language is None or not declared_languages or constraints.language in declared_languages
+    elif constraints.language is not None and capabilities.languages and constraints.language not in capabilities.languages:
+        found = _exclusion(descriptor, EligibilityReason.LANGUAGE_NOT_SUPPORTED, f"it does not support the requested language {constraints.language!r}")
     # A declared engine is a precondition, exactly like a hard GPU requirement:
     # a backend that needs a binary the host does not have cannot answer, and
     # admitting it would route pages into a pass that can only fail. The name is
     # compared against the host's probed engines and nothing else — no backend
     # name is special-cased (ADR-0008 decision 13).
-    engine_ok = capabilities.required_engine is None or capabilities.required_engine in constraints.engines
-    return ocr_allowed and extra_installed and gpu_ok and formats_covered and offline_ok and language_ok and engine_ok
+    elif capabilities.required_engine is not None and capabilities.required_engine not in constraints.engines:
+        found = _exclusion(descriptor, EligibilityReason.ENGINE_MISSING, f"the {capabilities.required_engine} engine is not installed on this host")
+    return found
+
+
+def _exclusion(descriptor: BackendDescriptor, reason: EligibilityReason, detail: str) -> Exclusion:
+    """One dropped candidate, with its reason."""
+    return Exclusion(backend=descriptor.name, reason=reason, detail=detail)
 
 
 def extraction_tier(descriptor: BackendDescriptor) -> int:
