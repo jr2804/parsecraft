@@ -19,6 +19,7 @@ Kept compact — agents hallucinate less when they know where definitions live.
 | Test suite             | `tests/`                                                        | `test_*.py`, `conftest.py`                      |
 | Issue tracker (beads)  | `.beads/`                                                       | `bd` CLI, issue prefix `pc`                     |
 | Board publish guard    | `scripts/rule9_guard.py` + `scripts/rule9_denylist.sha256`     | `mise run board-guard` / `board-publish` / `source-guard` |
+| OCR raster-quality gate | `scripts/ocr_cer.py` + `tests/fixtures/truth/`              | `mise run ocr-cer`; hand-authored truth, one file per fixture |
 | Git hooks              | `.beads/hooks/`                                                | `core.hooksPath`; mode 755 or git ignores them |
 | Project metadata       | `pyproject.toml`                                                | `[project]`, `[tool.pytest.ini_options]`        |
 | Linter/formatter       | `ruff.toml`                                                     | Ruff rule selection, line length                |

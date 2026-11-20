@@ -41,6 +41,16 @@ scanned pages and page images, which no native backend can read.
   fact, and it is a memory guard, not a routing decision.
   `tests/backends/test_ocr.py` pins the true rendered pixels of A4 against the
   **real** engine, so an engine swap cannot silently change the resolution.
+- **Changing the resolution is gated on a MEASUREMENT, never on an argument.**
+  The 300 dpi default is what four of the five OCR backends cannot finish on an
+  8 GiB card (pc-da0), so lowering it is the obvious fix - and lowering it
+  trades recognition accuracy for memory. The gate is the CER measurement
+  (`scripts/ocr_cer.py`, `mise run ocr-cer`): each backend's output at a
+  candidate dpi is scored against a hand-authored truth, and the candidate is
+  accepted only if `CER(candidate) <= CER(shipped) + margin` for a backend
+  that ran both. The truth lives in `tests/fixtures/truth/` and its rules are
+  in that directory's README. The measurement needs the models and a GPU; it
+  has not been run yet, so the resolution is UNCHANGED until it is.
 - **`supported_formats` is a capability claim, never an aspiration.** Only list
   what conversion verified against the real runtime. That is why TIFF is in the
   shared surface (Tesseract reads it via Leptonica) but only `ocr-tesseract`

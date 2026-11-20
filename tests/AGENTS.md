@@ -26,6 +26,14 @@ Every submodule is a package (`__init__.py`, like `tests/` itself), so feature
 basenames may repeat across groups (`cli/test_config.py` vs
 `config/test_config.py`) without pytest module-name collisions.
 
+`fixtures/truth/` holds the OCR raster-quality ground truth: one
+hand-authored text file per measurement fixture, each the page's own text,
+reviewed once against the rendered page. The rules are in that directory's
+README, and they are not negotiable by the next person: the file carries NO
+header (the normalizer compares its whole content), and a fixture whose
+licence forbids redistribution keeps its truth local in `tests/downloads/`
+with only its SHA-256 pin committed here.
+
 ## Ownership
 
 - `conftest.py` — the global machinery: the autouse offline tripwire

@@ -40,6 +40,10 @@ run = "uv run python scripts/smoke.py"
 description = "Docling vs native-pdf measurement (on-demand, NOT part of the gate; full corpus may take hours)"
 run = "uv run --extra docling --extra pymupdf scripts/bench_docling.py .tmp/docling-bench/*.pdf"
 
+[tasks.ocr-cer]
+description = "OCR raster-quality gate: CER per fixture, dpi, backend (on-demand, NOT part of the gate; needs the models and a GPU)"
+run = "uv run --extra ocr --extra surya python scripts/ocr_cer.py"
+
 [tasks.all]
 description = "Run all quality checks (format-check and lint-check gate the tree; nothing rewrites it)"
 depends = [

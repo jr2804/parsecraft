@@ -369,13 +369,58 @@ surviving model priced the reduction experimentally — qianfan at 150 dpi took
    GPU numbers.
 4. `coverage` is emitted/source length, not accuracy. It says nothing about
    whether the text is right, and one artifact row shows how far it can drift:
-   `unlimited` on ITU records `coverage 39.05` off a single partial page. There
-   is no accuracy gate anywhere yet, which is why changing the raster default is
-   a tracked follow-up rather than something this run licenses.
+   `unlimited` on ITU records `coverage 39.05` off a single partial page. This
+   artifact carries no accuracy measurement, and the accuracy gate that now
+   exists ([the raster-quality gate](#the-raster-quality-gate-cer)) has not been
+   run on a GPU host yet — which is why changing the raster default is still a
+   tracked follow-up rather than something this run licenses.
 
 Cross-host reading is forbidden by construction: this host is an RTX 2070 8 GB
 and the 2026-09-28 table is an A2000 8 GB, in two different virtual
 environments. Compare rows **within** this table only.
+
+## The raster-quality gate (CER)
+
+The five-way run above measured speed and memory, not quality: `coverage` is
+emitted/source length and says nothing about whether the text is right. So the
+shipped `RASTER_DPI = 300` has no demonstrated quality argument, only an
+assumed one — and the fix for the OOM (lower the dpi) would be picking a
+number that makes the OOM go away (pc-da0, pc-tv1).
+
+The gate exists now. `scripts/ocr_cer.py` scores an OCR backend's output
+against a hand-authored truth with the character error rate, per (fixture,
+dpi, backend), and applies a **relative** acceptance rule:
+
+> `CER(candidate dpi) <= CER(shipped dpi) + margin`, for a backend that ran
+> both.
+
+That answers the question the change poses without claiming an absolute
+accuracy this host cannot support. Deletions and insertions are reported
+separately, because a character-count delta cannot tell lost text from added
+noise.
+
+**The truth is hand-authored, one file per fixture** (`tests/fixtures/truth/`):
+the page's own text, reviewed once against the rendered page, never
+regenerated from a parser. The native layer is not a usable truth source — on
+the same pages the two extractors this project ships disagree by ~30% in line
+structure, so a truth derived from one of them makes the gate measure
+agreement-with-that-extractor, and a later dependency bump moves the gate
+without touching the gate. Both sides are normalized with a **closed** list
+(NFKC, de-hyphenation, dropping U+FFFD and the Private Use Area, whitespace
+collapsing), asserted by an adversarial test so that widening it has to be
+justified in the diff.
+
+**The fixtures are dense prose pages of NIST SP 800-53 Rev. 5** (pages 4, 6 and
+18). The raster cost of a page is its AREA, so a prose page costs what the
+OOM measurement cost, while a page of tables would add reading-order noise
+that a character comparison cannot see. The five-way run's own fixtures are
+the two licensed standards (ETSI, ITU) plus NIST; the truth of a licensed
+standard cannot be committed, so it stays local beside the document and this
+repository carries only its SHA-256 pin.
+
+**Not yet run.** The measurement is opt-in and live: it needs the OCR models
+and a GPU, and this host has neither. The deferral is recorded below with the
+exact command.
 
 ## Deferred runs
 
@@ -386,6 +431,7 @@ the full-corpus runs only cost machine time.
 
 | Run | Deferred on | Reason | Command |
 | --- | --- | --- | --- |
+| OCR raster-quality gate (CER at 300 / 200 / 150 dpi) | 2026-11-20 | Hardware: this host has no GPU, and no OCR engine binary either (the `tesseract` engine is not installed), so no OCR backend can run here. The apparatus ships and its contract is pinned by tests; the measurement itself needs a GPU host with the `[ocr]`/`[surya]` extras. This is the gate that must run BEFORE the raster default moves (pc-tv1, pc-da0) | `mise run ocr-cer -- --fixtures nist-p4 nist-p6 nist-p18 --dpis 300 200 150 --backends ocr-qianfan ocr-tele --out .tmp/ocr-cer/cer.json`, with the corpus document in `tests/downloads/` (`curl -fL -A parsecraft-tests -o tests/downloads/nist-sp-800-53r5.pdf https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r5.pdf`) |
 | Full-corpus OCR, all four models | 2026-09-28 | Cost/time only: the 2-page fixtures already take 82–1024 s per document, so the corpus is many hours of exclusive GPU time. Not an install conflict — the extras are jointly installable on one `transformers` window | [Full-corpus command](#full-corpus-ocr-command) |
 | Full-corpus `ocr-qianfan` | 2026-09-28 | Cost/time. The original ≈ 145 s/page estimate is **revised upward** by the 2026-10-31 five-way run: 689–939 s per 2-page document at the shipped 300 dpi raster is 345–470 s/page, i.e. **≈ 47–64 h** for NIST SP 800-53r5 alone, not the ≈ 20 h first written here. Weights are staged and sha-verified (20 GB cache), so the run is offline-ready | same command (qianfan is one of the measured backends) |
 | Full-corpus OCR, all four `parsecraft[ocr]` models (re-affirmed) | 2026-10-31 | Cost/time only, and now priced by measurement rather than estimate: the five-way run on this date produced 345–470 s/page for the one model that survives 300 dpi, and hours of exclusive GPU time per corpus file. A GPU environment (`.venv-gpu`) did exist that day — the full corpus was deferred for cost, not for lack of hardware | same OCR command above |
