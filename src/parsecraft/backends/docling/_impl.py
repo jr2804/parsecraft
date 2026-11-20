@@ -38,6 +38,7 @@ import sys
 import tempfile
 import threading
 from dataclasses import dataclass
+from enum import StrEnum
 from io import BytesIO
 from pathlib import Path
 from time import monotonic
@@ -137,8 +138,13 @@ _MODEL_NOT_FOUND_FRAGMENTS = "model not found at"
 #: default rather than ``None`` — on a modern engine ``None`` is a fact
 #: ("nothing asked for OCR"), and on an old engine it is the absence of one.
 _OCR_STATUS_ABSENT = object()
-#: The status value that means "the OCR models could not be loaded".
-_OCR_STATUS_UNAVAILABLE = "unavailable"
+#: The engine's own vocabulary for the two statuses it reports today
+#: (``OcrStatus::as_str`` upstream): the models were there, or they could
+#: not be loaded. The upstream type is ``#[non_exhaustive]``, so a third
+#: status may appear — one the adapter must NOT read as "the models were
+#: there" (see :func:`_ocr_availability`).
+_ENGINE_OCR_AVAILABLE = "available"
+_ENGINE_OCR_UNAVAILABLE = "unavailable"
 #: Pre-2.86.3 fallback: the stderr warning the engine printed when the ONNX
 #: OCR models were absent while the layout models were present (verified
 #: against the real package with a partial model cache, pc-04u): the engine
@@ -152,22 +158,40 @@ _OCR_STATUS_UNAVAILABLE = "unavailable"
 #: floor that follows the typed fact's publication.
 # Same upstream-wording coupling class as ``_MODEL_NOT_FOUND_FRAGMENTS``
 # above: the full line embeds cache paths and model file names that drift per
-#: platform and release, so matching stays on this stable headline fragment.
+# platform and release, so matching stays on this stable headline fragment.
 _OCR_UNAVAILABLE_FRAGMENT = "OCR model unavailable"
+
+
+class _OcrState(StrEnum):
+    """What the adapter concluded about the OCR models for one conversion.
+
+    The adapter's own vocabulary, not the engine's: the engine's status set
+    is open (its type is ``#[non_exhaustive]`` upstream), so an unrecognised
+    engine status becomes :attr:`UNKNOWN` — never a good state.
+    """
+
+    #: The models were there, or nothing asked for OCR.
+    AVAILABLE = "available"
+    #: The models could not be loaded, so the pages came back empty.
+    UNAVAILABLE = "unavailable"
+    #: The engine reported a status this adapter does not know.
+    UNKNOWN = "unknown"
 
 
 @dataclass(frozen=True, slots=True)
 class _OcrAvailability:
     """What the engine said about the OCR models for one conversion."""
 
-    #: The OCR models could not be loaded, so the scanned pages came back empty.
-    unavailable: bool
-    #: The engine's own load error behind an unavailable status.
+    #: The adapter's conclusion about the models.
+    state: _OcrState
+    #: The engine's own load error behind an UNAVAILABLE state.
     reason: str | None = None
+    #: The status the engine reported, when it is not one the adapter knows.
+    status: str | None = None
 
 
 #: The OCR models were there (or nothing asked for OCR).
-_OCR_AVAILABLE = _OcrAvailability(unavailable=False)
+_OCR_AVAILABLE = _OcrAvailability(state=_OcrState.AVAILABLE)
 #: The dup2 capture window is process-global (fd 2 has no thread affinity),
 #: so concurrent converts serialize their capture instead of interleaving
 #: each other's output (pc-04u).
@@ -180,6 +204,10 @@ _CONVERTERS: dict[tuple[tuple[str, str | int | float | bool], ...], DocumentConv
 #: empty" — distinct from ``docling-ocr-unavailable`` (models missing) because
 #: the fix is different: turn the option back on, not download anything.
 _OCR_DISABLED_CODE = "docling-ocr-disabled"
+#: Diagnostic code for "the engine reported an OCR status this adapter does not
+#: know" — neither "the models were missing" nor "the models were there" can
+#: be claimed, so the adapter says what it knows.
+_OCR_STATUS_UNKNOWN_CODE = "docling-ocr-status-unknown"
 
 
 class DoclingBackend:
@@ -423,14 +451,30 @@ def _ocr_availability(result: ConversionResult, blob: bytes) -> _OcrAvailability
     back to the warning it printed on stderr — for such an engine that string
     was the only signal there was, and the pages it emptied would otherwise
     come back silently empty.
+
+    A status the adapter does not know is NOT read as "the models were
+    there": the upstream status type is open, so a new status would silence
+    the diagnostic that explains an empty page. Such a status is reported as
+    what it is — unrecognised — instead of as "the models were missing"
+    (which may be false) or as nothing (which is silent).
     """
     status = getattr(result, "ocr_status", _OCR_STATUS_ABSENT)
     if status is _OCR_STATUS_ABSENT:
-        return _OcrAvailability(unavailable=_OCR_UNAVAILABLE_FRAGMENT.encode() in blob)
-    if status == _OCR_STATUS_UNAVAILABLE:
+        # An engine that predates the typed fact: its warning is all there is.
+        if _OCR_UNAVAILABLE_FRAGMENT.encode() in blob:
+            return _OcrAvailability(state=_OcrState.UNAVAILABLE)
+        return _OCR_AVAILABLE
+    if status is None:
+        return _OCR_AVAILABLE  # nothing asked for OCR: no page was emptied by a model
+    if status == _ENGINE_OCR_UNAVAILABLE:
         reason = cast("str | None", getattr(result, "ocr_unavailable_reason", None))
-        return _OcrAvailability(unavailable=True, reason=reason)
-    return _OCR_AVAILABLE
+        return _OcrAvailability(state=_OcrState.UNAVAILABLE, reason=reason)
+    if status == _ENGINE_OCR_AVAILABLE:
+        return _OCR_AVAILABLE
+    # A status this adapter does not know is NOT read as "the models were
+    # there": the upstream status type is open, so a new status would
+    # silence the diagnostic that explains an empty page.
+    return _OcrAvailability(state=_OcrState.UNKNOWN, status=str(status))
 
 
 def _convert(data: bytes, request: ConversionRequest, options: dict[str, str | int | float | bool]) -> ConversionResult:
@@ -715,7 +759,11 @@ def _page_diagnostics(
         return []
     if ocr_disabled:
         return [_ocr_disabled_diagnostic()]
-    return [_ocr_unavailable_diagnostic(ocr.reason)] if ocr.unavailable else []
+    if ocr.state is _OcrState.UNAVAILABLE:
+        return [_ocr_unavailable_diagnostic(ocr.reason)]
+    if ocr.state is _OcrState.UNKNOWN:
+        return [_ocr_status_unknown_diagnostic(ocr.status)]
+    return []
 
 
 def _ocr_disabled_diagnostic() -> Diagnostic:
@@ -745,6 +793,27 @@ def _ocr_unavailable_diagnostic(reason: str | None) -> Diagnostic:
         level=DiagnosticLevel.WARNING,
         code="docling-ocr-unavailable",
         message=message,
+    )
+
+
+def _ocr_status_unknown_diagnostic(status: str | None) -> Diagnostic:
+    """The warning for an engine OCR status this adapter does not know.
+
+    The engine's status type may grow (it is open upstream), so an
+    unrecognised status means the adapter cannot conclude anything about
+    the OCR models. It says exactly that, rather than claiming the models
+    were missing (they may be there) or staying silent (the page came back
+    empty and nothing explains it).
+    """
+    return Diagnostic(
+        level=DiagnosticLevel.WARNING,
+        code=_OCR_STATUS_UNKNOWN_CODE,
+        message=(
+            "the engine reported an OCR status this adapter does not recognise "
+            f"({status!r}); whether the OCR models were available could not be "
+            "established, so this page came back empty without a diagnosis — "
+            "upgrade parsecraft, or report the status to the engine's project"
+        ),
     )
 
 

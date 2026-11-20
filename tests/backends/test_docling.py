@@ -658,6 +658,23 @@ def test_the_typed_fact_outranks_a_matching_engine_warning(docling_stub: _State)
     assert result.pages[0].diagnostics == []
 
 
+def test_an_unrecognised_engine_status_is_not_read_as_available(docling_stub: _State) -> None:
+    """The engine's status type is open; a new status must not silence the fact (pc-b4w).
+
+    The upstream status enum is ``#[non_exhaustive]``, so it may grow. Reading
+    an unrecognised status as "the models were there" would leave the page
+    silently empty - the very failure the typed fact exists to end - so the
+    adapter says the status was not recognised, and does NOT claim the models
+    were missing (they may be there).
+    """
+    docling_stub.ocr_status = "degraded"
+    result = _convert(_backend())
+    (diagnostic,) = result.pages[0].diagnostics
+    assert diagnostic.code == "docling-ocr-status-unknown"
+    assert "'degraded'" in diagnostic.message
+    assert "could not be established" in diagnostic.message
+
+
 def test_an_engine_that_asked_for_no_ocr_reports_nothing(docling_stub: _State) -> None:
     """``ocr_status`` None is a fact — "nothing asked for OCR" — not a failure."""
     docling_stub.ocr_status = None

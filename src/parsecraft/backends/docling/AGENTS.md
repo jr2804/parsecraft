@@ -156,7 +156,12 @@ mapping is engine-independent.
   — until then it is the only signal such an engine has, and dropping it
   would leave every scanned page silently empty. The typed fact wins over a
   matching warning: the engine says the models were there, so the adapter
-  believes the engine. The signal is a page diagnostic, deliberately **not**
+  believes the engine. An UNRECOGNISED status is never read as "the models
+  were there": the engine's status type is open upstream (it is
+  `#[non_exhaustive]`), so a status the adapter does not know produces
+  `docling-ocr-status-unknown` on the emptied pages, naming the status. It
+  claims neither "the models were missing" (which may be false) nor nothing
+  (which is silent). The signal is a page diagnostic, deliberately **not**
   a second `quality` entry: the router's `degraded-blank-page` already fires
   from page-signal classification on both empty and OCR'd outcomes, so a
   second global entry could double-report one page. Live verification:
