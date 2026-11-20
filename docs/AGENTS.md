@@ -77,6 +77,19 @@ one-file-owns-each-definition pattern in `.agents/FILES.md`.
   tag you checked; the `.15`-only docling extra regression is the model case, a
   one-release defect that no release body would have named. Add a row when the
   change lands, while the reason is still in the commit message.
+- **The "Changed in" cell names a release, never a prediction.** The release
+  is derived with `git merge-base --is-ancestor <commit> <tag>` — one line and
+  deterministic. A change in the branch and in no release says **unreleased**,
+  which is a fact, and is stamped with its release when the release is
+  prepared. "next release" is not a value: six rows carried it after the
+  release they named had already shipped, so a reader could not tell which
+  behaviour their installed version had (pc-2ho).
+- **The table and the durable list are reconciled in both directions.** The
+  board's release-notes bead carries the reasoning and the evidence behind each
+  row; every row in the table has an entry there, and every entry there that a
+  consumer must act on, or that would surprise them, has a row in the table.
+  Re-verify both against the built wheel before a release body is written: the
+  wheel, not the source tree, is what a consumer receives.
 - **Dated deferrals.** A measurement or run that was deliberately not performed
   is recorded as a deferral with a date, the reason (cost/time or scope, never
   "failed"), and the exact command to run it later — never left as silent prose

@@ -198,6 +198,22 @@ never fire in the very case it was written for.
    OIDC — no stored API token), skipping files that already exist.
 5. Build the docs site and deploy it to GitHub Pages.
 
+Two things belong to the release commit itself, before the workflow runs: the
+**unreleased** rows of the Upgrading table are stamped with the version being
+released (`| unreleased |` → `| <version> |` in
+`getting-started/installation.md`), and the release body is written from the
+durable list of consumer-visible changes — the board's release-notes bead —
+not from the commit subjects alone. A commit subject says what changed; the
+list says what a consumer must do about it, and it is dated by the release
+that contains the change. A row left `unreleased` in a tagged commit ships a
+table that misreports its own release.
+
+The AI-notes step reads those stamped rows as well: it extracts the rows whose
+release is the one being cut and puts them in the prompt ahead of the commit
+list, so the summary carries the consumer-visible lines and not only the
+subjects. The extraction is best-effort — an empty result leaves the summary
+as it was, and the step is `continue-on-error` either way.
+
 Between steps 3 and 4 the release body is rewritten: an optional AI summary,
 a collapsible full commit list, and the compare link. That step is **opt-in by
 operator configuration and off by default** — there is deliberately no built-in
