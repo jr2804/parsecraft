@@ -121,6 +121,8 @@ _COLLECTION_SCRIPT = textwrap.dedent(
     import pathlib
     import sys
 
+    from tests.fixtures.scripts import load_script
+
     # Import names of the optional extras the canonical light env does NOT
     # install (download / web ARE installed, so huggingface_hub and
     # pypdf stay importable), plus the runtime leaves those extras pull in.
@@ -174,10 +176,8 @@ _COLLECTION_SCRIPT = textwrap.dedent(
     paths = sorted(pathlib.Path("tests").rglob("test_*.py"))
     for path in paths:
         before = len(imported)
-        spec = importlib.util.spec_from_file_location(f"_collection_safety_{path.stem}", path)
-        module = importlib.util.module_from_spec(spec)
         try:
-            spec.loader.exec_module(module)
+            load_script(f"_collection_safety_{path.stem}", path)
         except ModuleNotFoundError:
             if len(imported) > before:
                 violations[path.name] = imported[before:]

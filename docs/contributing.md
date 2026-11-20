@@ -4,13 +4,19 @@ title: Contributing
 
 ## Development setup
 
+Python 3.14 is the pinned development interpreter (`.python-version`); CI runs
+the suite on 3.13 and 3.14, so a change that only passes on one of them is
+not yet proven. Install the LIGHT dependencies only — the heavy OCR extras
+(`ocr`, `surya`, `mineru`) pull PyTorch from the CUDA index, which is dead
+weight on a host without a GPU:
+
 ```bash
 # Clone the repository
 git clone https://github.com/jr2804/parsecraft.git
 cd parsecraft
 
-# Install dependencies
-uv sync --dev
+# Install dependencies (light extras only)
+mise run dev
 
 # Install mise tasks
 mise install

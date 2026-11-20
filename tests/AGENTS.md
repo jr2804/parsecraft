@@ -50,6 +50,15 @@ with only its SHA-256 pin committed here.
 - `fixtures/jev_sdk.py` — the fake `typesafe_sdk` the System One provider
   tests install in `sys.modules`; it records constructor kwargs, so endpoint
   injection (`base_url`, `api_key`, `timeout`) is asserted, not assumed.
+- `fixtures/scripts.py` — `load_script(name, path)`, the ONE way a test loads
+  a repository script (`scripts/`, `.config/mise/scripts/`) that is not an
+  importable package. The module is registered in `sys.modules` BEFORE it
+  executes, because `@dataclass` resolves a class's annotations through
+  `sys.modules[cls.__module__]`: a module that is only half-loaded raises
+  `AttributeError: 'NoneType' object has no attribute '__dict__'` from
+  `dataclasses` (unconditional for a slotted dataclass on Python 3.14). A
+  script-backed test that hand-rolls the loader reintroduces that class of
+  failure, and it fails only on the interpreter nobody ran locally.
 - `fixtures/documents.py` — deterministic synthetic document generators
   (.txt/.md/.csv/.json/.html + a minimal PDF built from stdlib bytes, an
   image-only-first-page scan PDF for mixed-OCR fixtures, `image_heavy_pdf(n)`

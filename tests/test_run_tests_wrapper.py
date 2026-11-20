@@ -9,13 +9,14 @@ must not litter the tree, a red run must keep enough to read the report.
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from tests.fixtures.scripts import load_script
 
 _SCRIPT = Path(".config/mise/scripts/run_tests.py")
 
@@ -120,9 +121,4 @@ def test_the_wrapper_runs_in_the_given_root_and_sets_a_per_pid_data_file(
 
 def _load_wrapper() -> ModuleType:
     """Import the wrapper by path; it is a script, not an installed module."""
-    spec = importlib.util.spec_from_file_location("_run_tests_wrapper", _SCRIPT.resolve())
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("_run_tests_wrapper", _SCRIPT.resolve())

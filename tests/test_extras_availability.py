@@ -10,13 +10,13 @@ intolerant parser keeps the job red forever and teaches everyone to ignore it.
 
 from __future__ import annotations
 
-import importlib.util
 import subprocess
-import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from tests.fixtures.scripts import load_script
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = _ROOT / "scripts" / "extras_availability.py"
@@ -191,20 +191,5 @@ def test_the_cell_label_is_required() -> None:
 
 
 def _module() -> ModuleType:
-    """Load the script by path: `scripts/` is not an importable package.
-
-    The module is registered in ``sys.modules`` before it executes because
-    ``@dataclass`` resolves its annotations through ``sys.modules[cls.__module__]``
-    — a module that is only half-loaded raises ``AttributeError: 'NoneType'
-    object has no attribute '__dict__'`` from ``dataclasses``.
-    """
-    name = "_extras_availability"
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, _SCRIPT)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
+    """Load the script by path: `scripts/` is not an importable package."""
+    return load_script("_extras_availability", _SCRIPT)

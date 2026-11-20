@@ -23,12 +23,13 @@ shipped file carries a name.
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import shutil
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from tests.fixtures.scripts import load_script
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = _ROOT / "scripts" / "rule9_guard.py"
@@ -237,9 +238,4 @@ def _denylist() -> dict[str, str]:
 
 def _module() -> ModuleType:
     """Load the guard by path: `scripts/` is not an importable package."""
-    spec = importlib.util.spec_from_file_location("_rule9_guard", _SCRIPT)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("_rule9_guard", _SCRIPT)

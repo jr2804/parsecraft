@@ -20,7 +20,6 @@ because a character-count delta cannot tell lost text from added noise.
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 from pathlib import Path
 from types import ModuleType
 
@@ -39,6 +38,7 @@ from parsecraft.backends.protocol import (
 )
 from parsecraft.backends.registry import BackendRegistry
 from parsecraft.ir.models import ChunkKind, PageResult, StructuredChunk
+from tests.fixtures.scripts import load_script
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT = _ROOT / "scripts" / "ocr_cer.py"
@@ -381,9 +381,4 @@ def test_a_measurement_restores_the_shipped_dpi(tmp_path: Path) -> None:
 
 def _module() -> ModuleType:
     """Load the script by path: `scripts/` is not an importable package."""
-    spec = importlib.util.spec_from_file_location("_ocr_cer", _SCRIPT)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script("_ocr_cer", _SCRIPT)
