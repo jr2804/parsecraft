@@ -20,6 +20,11 @@ on hosts without the engine).
   partial cache with the layout models present and the ``ocr_*`` models
   removed — the page must carry the typed ``docling-ocr-unavailable``
   warning instead of failing silently.
+- typed-fact case (``test_the_engine_states_the_missing_models_itself``): on
+  docling-rs >= 2.86.3 the engine states the missing models on the result
+  itself, and the adapter carries the engine's own load error into the
+  diagnostic — the warning the engine used to print is no longer the source
+  of the fact (pc-b4w). Skips on an older engine.
 - option case (`test_scan_reports_the_option_that_emptied_it`): the
   caller's own ``do_ocr=false`` — the engine prints no warning at all in
   that state (measured), so the adapter must supply
@@ -62,7 +67,7 @@ _PARTIAL_CACHE_ENV = "PARSECRAFT_DOCLING_PARTIAL_CACHE"
 # Runs in a child process (see module docstring). The caller prepends an
 # optional cache-redirect line before any docling import binds it.
 _CHILD_CODE = """
-import io, json, base64
+import io, json, base64, importlib.metadata
 from PIL import Image, ImageDraw
 from parsecraft.backends.docling import docling as docling_module
 from parsecraft.backends.protocol import BackendConfig, ConversionRequest, SourceDocument
@@ -93,6 +98,7 @@ print("VERDICT " + json.dumps({
     "message": next((d.message for d in page.diagnostics if d.code == "docling-ocr-unavailable"), ""),
     "disabled_message": next((d.message for d in page.diagnostics if d.code == "docling-ocr-disabled"), ""),
     "converter_options": dict(getattr(backend, "_options", {})),
+    "engine_version": importlib.metadata.version("docling-rs"),
     "assets": [
         {
             "id": a.id,
@@ -146,6 +152,25 @@ def test_scan_warns_when_only_ocr_models_are_missing() -> None:
     assert verdict["blocks"] == 0  # the degraded outcome itself is unchanged
     assert "docling-ocr-unavailable" in codes
     assert "docling_rs.download_models()" in message
+
+
+def test_the_engine_states_the_missing_models_itself() -> None:
+    """docling-rs >= 2.86.3: the fact comes from the engine, not from a matched string (pc-b4w).
+
+    On such an engine the adapter reads the engine's own ``ocr_status`` and
+    carries its load error into the diagnostic — the warning the engine used
+    to print is no longer the source of the fact.
+    """
+    partial = os.environ.get(_PARTIAL_CACHE_ENV)
+    if not partial:
+        pytest.skip(f"set {_PARTIAL_CACHE_ENV} to a prepared partial model cache (see module docstring)")
+    verdict = _run_child(_PARTIAL_CACHE_PREFIX)
+    engine_version = cast("str", verdict["engine_version"])
+    if _release_numbers(engine_version) < (2, 86, 3):
+        pytest.skip(f"docling-rs {engine_version} states no OCR status (the typed fact landed in 2.86.3)")
+    assert verdict["failures"] == []
+    assert "docling-ocr-unavailable" in cast("list[str]", verdict["codes"])
+    assert "the engine reported:" in cast("str", verdict["message"])
 
 
 def test_scan_reports_the_option_that_emptied_it() -> None:
@@ -219,3 +244,12 @@ def _run_child(
     )
     verdict_line = next(line for line in proc.stdout.splitlines() if line.startswith("VERDICT "))
     return json.loads(verdict_line[len("VERDICT ") :])
+
+
+def _release_numbers(version: str) -> tuple[int, ...]:
+    """The release numbers of an engine version ("2.86.3" → ``(2, 86, 3)``).
+
+    A part that is not a number (a pre-release suffix) is dropped, so an
+    unparsable version compares LOW and the caller skips rather than claims.
+    """
+    return tuple(int(part) for part in version.split(".") if part.isdigit())

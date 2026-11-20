@@ -37,9 +37,11 @@ import os
 import sys
 import tempfile
 import threading
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from time import monotonic
+from typing import cast
 
 import pypdfium2 as pdfium  # base dependency (ADR-0008 d10), not an extra
 from docling_core.types.doc.document import DoclingDocument, PictureItem, TableItem, TextItem  # ty: ignore[unresolved-import]
@@ -123,17 +125,49 @@ _DECLINED_MEDIA_TYPES: dict[str, str] = {
 # model-cache path (`.models/...` vs an absolute cache dir), so exact-match is
 # rejected and matching stays on this stable core.
 _MODEL_NOT_FOUND_FRAGMENTS = "model not found at"
-#: Substring of the docling.rs stderr warning emitted when the ONNX OCR models
-#: are absent while the layout models are present (verified against the real
-#: package with a partial model cache, pc-04u): the engine prints
-#: ``warning: OCR model unavailable (ocr: load .models/ocr_rec_en.onnx ...);
-#: continuing without OCR ...`` and still returns success — empty scanned
-#: pages, no exception, no programmatic API. That warning line is the only
-#: signal the condition exists.
+#: The engine's typed OCR-availability fact (docling-rs >= 2.86.3): the
+#: conversion result carries ``ocr_status`` — ``"available"``,
+#: ``"unavailable"`` (the OCR models could not be loaded, so the conversion
+#: went on without them) or ``None`` (nothing asked for OCR) — plus
+#: ``ocr_unavailable_reason``, the load error behind an ``"unavailable"``.
+#:
+#: This is where the fact comes from now (pc-b4w): the engine states it, and
+#: the reason arrives with it. An engine older than the typed fact has no
+#: such attribute at all, which is why the read below needs a sentinel
+#: default rather than ``None`` — on a modern engine ``None`` is a fact
+#: ("nothing asked for OCR"), and on an old engine it is the absence of one.
+_OCR_STATUS_ABSENT = object()
+#: The status value that means "the OCR models could not be loaded".
+_OCR_STATUS_UNAVAILABLE = "unavailable"
+#: Pre-2.86.3 fallback: the stderr warning the engine printed when the ONNX
+#: OCR models were absent while the layout models were present (verified
+#: against the real package with a partial model cache, pc-04u): the engine
+#: prints ``warning: OCR model unavailable (ocr: load .models/ocr_rec_en.onnx
+#: ...); continuing without OCR ...`` and still returns success — empty
+#: scanned pages, no exception, no programmatic API.
+#:
+#: Kept for an engine that does not expose the typed fact: for such an engine
+#: that warning line was the ONLY signal the condition existed, and dropping
+#: it would leave every scanned page silently empty. It goes with the engine
+#: floor that follows the typed fact's publication.
 # Same upstream-wording coupling class as ``_MODEL_NOT_FOUND_FRAGMENTS``
 # above: the full line embeds cache paths and model file names that drift per
-# platform and release, so matching stays on this stable headline fragment.
+#: platform and release, so matching stays on this stable headline fragment.
 _OCR_UNAVAILABLE_FRAGMENT = "OCR model unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class _OcrAvailability:
+    """What the engine said about the OCR models for one conversion."""
+
+    #: The OCR models could not be loaded, so the scanned pages came back empty.
+    unavailable: bool
+    #: The engine's own load error behind an unavailable status.
+    reason: str | None = None
+
+
+#: The OCR models were there (or nothing asked for OCR).
+_OCR_AVAILABLE = _OcrAvailability(unavailable=False)
 #: The dup2 capture window is process-global (fd 2 has no thread affinity),
 #: so concurrent converts serialize their capture instead of interleaving
 #: each other's output (pc-04u).
@@ -184,7 +218,7 @@ class DoclingBackend:
             return _result(reference, [], [_failure(request, started, FailureCode.CANCELLED, "cancelled before conversion")], started)
         data = source_bytes(request.source)
         try:
-            result, ocr_unavailable = _convert_and_watch(data, request, self._options)
+            result, ocr = _convert_and_watch(data, request, self._options)
         except Exception as exc:  # docling_rs load/parse boundary — typed, never raw
             if _MODEL_NOT_FOUND_FRAGMENTS in str(exc):
                 detail = (
@@ -198,7 +232,7 @@ class DoclingBackend:
         if request.timeout_s is not None and monotonic() - started > request.timeout_s:
             return _result(reference, [], [_failure(request, started, FailureCode.TIMEOUT, "conversion exceeded timeout_s")], started)
         page_heights = _pdf_page_heights(data, request.page_range) if request.source.media_type == _PDF_MEDIA_TYPE else {}
-        pages, failure = _select(request, result.document, started, page_heights=page_heights, ocr_unavailable=ocr_unavailable, ocr_disabled=ocr_disabled)
+        pages, failure = _select(request, result.document, started, page_heights=page_heights, ocr=ocr, ocr_disabled=ocr_disabled)
         failures = [] if failure is None else [failure]
         return _result(reference, pages, failures, started)
 
@@ -344,16 +378,17 @@ def _convert_and_watch(
     data: bytes,
     request: ConversionRequest,
     options: dict[str, str | int | float | bool],
-) -> tuple[ConversionResult, bool]:
-    """One docling pass plus whether the engine warned about missing OCR models.
+) -> tuple[ConversionResult, _OcrAvailability]:
+    """One docling pass plus what the engine said about the OCR models.
 
-    docling-rs emits engine warnings on the process stderr (fd 2) only — no
-    Python-logging bridge, no return value, no exception (probed 2026-10-31,
-    pc-04u) — so the OCR-models-absent condition is observable nowhere else.
-    The capture window redirects fd 2 into a temp file around the convert
-    call (process-global, hence ``_CAPTURE_LOCK``) and replays everything it
-    caught back to the real stderr afterwards: parsecraft observes the
-    warning, it never swallows it.
+    The engine states the fact itself (``result.ocr_status``, pc-b4w); the
+    stderr capture is kept because an engine OLDER than that fact has no
+    other way to say it — docling-rs emits engine warnings on the process
+    stderr (fd 2) only, with no Python-logging bridge, no return value and no
+    exception (probed 2026-10-31, pc-04u). The capture window redirects fd 2
+    into a temp file around the convert call (process-global, hence
+    ``_CAPTURE_LOCK``) and replays everything it caught back to the real
+    stderr afterwards: parsecraft observes the warning, it never swallows it.
 
     The replay sits inside the ``finally`` on purpose: a pass that RAISES has
     already printed whatever the engine wanted to say, and moving the replay
@@ -376,7 +411,26 @@ def _convert_and_watch(
                 blob = sink.read()
                 if blob:
                     _replay_stderr(blob)
-    return result, _OCR_UNAVAILABLE_FRAGMENT.encode() in blob
+    return result, _ocr_availability(result, blob)
+
+
+def _ocr_availability(result: ConversionResult, blob: bytes) -> _OcrAvailability:
+    """Whether the OCR models were missing for this conversion, and why.
+
+    The engine's typed fact comes first (docling-rs >= 2.86.3): it states
+    whether the OCR models were there and carries the load error behind an
+    "unavailable". Only an engine that does not expose the fact at all falls
+    back to the warning it printed on stderr — for such an engine that string
+    was the only signal there was, and the pages it emptied would otherwise
+    come back silently empty.
+    """
+    status = getattr(result, "ocr_status", _OCR_STATUS_ABSENT)
+    if status is _OCR_STATUS_ABSENT:
+        return _OcrAvailability(unavailable=_OCR_UNAVAILABLE_FRAGMENT.encode() in blob)
+    if status == _OCR_STATUS_UNAVAILABLE:
+        reason = cast("str | None", getattr(result, "ocr_unavailable_reason", None))
+        return _OcrAvailability(unavailable=True, reason=reason)
+    return _OCR_AVAILABLE
 
 
 def _convert(data: bytes, request: ConversionRequest, options: dict[str, str | int | float | bool]) -> ConversionResult:
@@ -414,7 +468,7 @@ def _select(
     started: float,
     *,
     page_heights: dict[int, float],
-    ocr_unavailable: bool = False,
+    ocr: _OcrAvailability = _OCR_AVAILABLE,
     ocr_disabled: bool = False,
 ) -> tuple[list[PageResult], PassFailure | None]:
     """Map docling items to typed chunks and figure assets per page.
@@ -431,7 +485,7 @@ def _select(
     used_chars = 0
     for item, _level in document.iterate_items():
         if request.cancellation is not None and request.cancellation():
-            return _filled_pages(blocks, assets, request.page_range, ocr_unavailable, ocr_disabled), _failure(
+            return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled), _failure(
                 request, started, FailureCode.CANCELLED, "cancelled between items"
             )
         page_number = item.prov[0].page_no if item.prov else 1
@@ -449,7 +503,7 @@ def _select(
                 if request.page_range is not None and not (request.page_range.start <= page_number <= request.page_range.end):
                     continue
                 if request.max_output_chars is not None and used_chars + len(chunk.content) > request.max_output_chars:
-                    return _filled_pages(blocks, assets, request.page_range, ocr_unavailable, ocr_disabled), _failure(
+                    return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled), _failure(
                         request, started, FailureCode.BUDGET_EXCEEDED, "max_output_chars budget reached"
                     )
                 used_chars += len(chunk.content)
@@ -463,7 +517,7 @@ def _select(
         if request.page_range is not None and not (request.page_range.start <= page_number <= request.page_range.end):
             continue
         if request.max_output_chars is not None and used_chars + len(content) > request.max_output_chars:
-            return _filled_pages(blocks, assets, request.page_range, ocr_unavailable, ocr_disabled), _failure(
+            return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled), _failure(
                 request, started, FailureCode.BUDGET_EXCEEDED, "max_output_chars budget reached"
             )
         used_chars += len(content)
@@ -479,7 +533,7 @@ def _select(
                 metadata=metadata,
             )
         )
-    return _filled_pages(blocks, assets, request.page_range, ocr_unavailable, ocr_disabled), None
+    return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled), None
 
 
 def _picture_item(
@@ -612,7 +666,7 @@ def _filled_pages(
     blocks: dict[int, list[StructuredChunk]],
     assets: dict[int, list[ExtractedAsset]],
     page_range: PageRange | None,
-    ocr_unavailable: bool = False,
+    ocr: _OcrAvailability = _OCR_AVAILABLE,
     ocr_disabled: bool = False,
 ) -> list[PageResult]:
     """Every requested page, empty when docling produced no chunks for it.
@@ -623,8 +677,9 @@ def _filled_pages(
     mute the diagnostics below — blocks do (a figure-only page produced
     visible content, so an "empty page" warning would be false).
 
-    When docling-rs warned about missing OCR models, every page that came
-    back empty carries a typed WARNING diagnostic naming the fix. Deliberately
+    When the engine says the OCR models were missing, every page that came
+    back empty carries a typed WARNING diagnostic naming the fix (and the
+    engine's own load error, when it states one). Deliberately
     a page diagnostic, not a second global quality entry: ``degraded-blank-page``
     already fires from signal-based page classification (``routing/rules.py``)
     on both empty and OCR'd outcomes and cannot tell them apart, while this
@@ -642,7 +697,7 @@ def _filled_pages(
             page_number=number,
             blocks=blocks.get(number, []),
             assets=assets.get(number, []),
-            diagnostics=_page_diagnostics(number, blocks, ocr_unavailable=ocr_unavailable, ocr_disabled=ocr_disabled),
+            diagnostics=_page_diagnostics(number, blocks, ocr=ocr, ocr_disabled=ocr_disabled),
         )
         for number in numbers
     ]
@@ -652,7 +707,7 @@ def _page_diagnostics(
     number: int,
     blocks: dict[int, list[StructuredChunk]],
     *,
-    ocr_unavailable: bool,
+    ocr: _OcrAvailability,
     ocr_disabled: bool,
 ) -> list[Diagnostic]:
     """The typed warnings a page that came back empty deserves, if any."""
@@ -660,7 +715,7 @@ def _page_diagnostics(
         return []
     if ocr_disabled:
         return [_ocr_disabled_diagnostic()]
-    return [_ocr_unavailable_diagnostic()] if ocr_unavailable else []
+    return [_ocr_unavailable_diagnostic(ocr.reason)] if ocr.unavailable else []
 
 
 def _ocr_disabled_diagnostic() -> Diagnostic:
@@ -672,16 +727,24 @@ def _ocr_disabled_diagnostic() -> Diagnostic:
     )
 
 
-def _ocr_unavailable_diagnostic() -> Diagnostic:
-    """The typed per-page warning for the missing-OCR-models condition."""
+def _ocr_unavailable_diagnostic(reason: str | None) -> Diagnostic:
+    """The typed per-page warning for the missing-OCR-models condition.
+
+    ``reason`` is the engine's own load error when it states the fact itself
+    (docling-rs >= 2.86.3): the diagnostic then names the file the engine
+    could not load, which no matched string ever could.
+    """
+    message = (
+        "docling-rs OCR models are missing: run docling_rs.download_models() once "
+        "(about 1.4 GB into the docling.rs model cache); scanned pages and text "
+        "inside images came back empty for this page"
+    )
+    if reason:
+        message = f"{message}; the engine reported: {reason}"
     return Diagnostic(
         level=DiagnosticLevel.WARNING,
         code="docling-ocr-unavailable",
-        message=(
-            "docling-rs OCR models are missing: run docling_rs.download_models() once "
-            "(about 1.4 GB into the docling.rs model cache); scanned pages and text "
-            "inside images came back empty for this page"
-        ),
+        message=message,
     )
 
 

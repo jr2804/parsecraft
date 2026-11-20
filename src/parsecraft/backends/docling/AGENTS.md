@@ -132,26 +132,39 @@ mapping is engine-independent.
   cache). Models are never downloaded implicitly (about 1.4 GB measured
   into the docling.rs model cache, not the ~700 MB upstream claims).
   **This covers the LAYOUT models only.** A cache with the layout models but
-  without the OCR ones does not raise at all: docling-rs prints a warning on
-  stderr, continues without OCR, and returns pages with zero blocks (pc-04u,
-  verified 2026-10-31 by deleting only `ocr_*` from a full cache — a text PDF
-  through the same cache is unaffected, so the two paths differ and only one
-  is typed). The adapter now surfaces that degradation: `convert()` captures
-  fd 2 around the single blocking pass (`dup2` to a temp file under a
-  process-global lock, replayed verbatim afterwards) and, when the bytes
-  contain `_OCR_UNAVAILABLE_FRAGMENT` ("OCR model unavailable" — kept next to
-  the layout fragment constant with the same fragment-not-sentence comment,
-  same upstream-wording coupling class), attaches a `WARNING` page diagnostic
-  `docling-ocr-unavailable` naming `docling_rs.download_models()` to every
+  without the OCR ones does not raise at all: docling-rs continues without
+  OCR and returns pages with zero blocks (pc-04u, verified 2026-10-31 by
+  deleting only `ocr_*` from a full cache — a text PDF through the same cache
+  is unaffected, so the two paths differ and only one is typed). The adapter
+  surfaces that degradation as a `WARNING` page diagnostic
+  `docling-ocr-unavailable` naming `docling_rs.download_models()` on every
   page the degradation emptied (zero-block pages only; healthy pages stay
-  clean, a text PDF through the same cache carries no warning). The signal
-  is a page diagnostic, deliberately **not** a second `quality` entry: the
-  router's `degraded-blank-page` already fires from page-signal
-  classification on both empty and OCR'd outcomes, so a second global entry
-  could double-report one page. Live verification:
+  clean, a text PDF through the same cache carries no warning).
+- **The OCR-models-absent fact comes from the ENGINE (pc-b4w), and the engine
+  says it.** docling-rs >= 2.86.3 states it on the conversion result:
+  `ocr_status` is `"available"`, `"unavailable"` (the models could not be
+  loaded) or `None` (nothing asked for OCR), and `ocr_unavailable_reason`
+  carries the load error behind an `"unavailable"`. The adapter reads THAT,
+  and the diagnostic repeats the engine's own words. An engine older than
+  2.86.3 has no such attribute, so the fd-2 capture stays as its fallback:
+  `convert()` still captures fd 2 around the single blocking pass (`dup2` to
+  a temp file under a process-global lock, replayed verbatim afterwards) and
+  matches `_OCR_UNAVAILABLE_FRAGMENT` ("OCR model unavailable" — kept next to
+  the layout fragment constant with the same fragment-not-sentence comment,
+  same upstream-wording coupling class) for an engine that has nothing else.
+  That fallback dies with the engine floor that follows 2.86.3's publication
+  — until then it is the only signal such an engine has, and dropping it
+  would leave every scanned page silently empty. The typed fact wins over a
+  matching warning: the engine says the models were there, so the adapter
+  believes the engine. The signal is a page diagnostic, deliberately **not**
+  a second `quality` entry: the router's `degraded-blank-page` already fires
+  from page-signal classification on both empty and OCR'd outcomes, so a
+  second global entry could double-report one page. Live verification:
   `tests/backends/test_docling_live.py` (opt-in `--run-live-docling`, every
   conversion in its own child process — docling-rs shares loaded models
-  between live processes, measured).
+  between live processes, measured). The typed-fact case skips on an engine
+  older than 2.86.3; the whole tier needs a host the engine can import on
+  (its wheels carry AVX2 — see the import contract above).
 - Bounds are honored between items: cancellation, `timeout_s` (checked after
   the single blocking pass), and `max_output_chars`. Failures stay typed
   (`CANCELLED`, `TIMEOUT`, `BUDGET_EXCEEDED`, `BACKEND_ERROR`), never raw.
