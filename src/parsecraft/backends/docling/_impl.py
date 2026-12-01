@@ -709,8 +709,37 @@ def _item_content(item: object, document: DoclingDocument) -> tuple[str, ChunkKi
         return (item.export_to_markdown(document) or "").strip(), ChunkKind.TABLE, rows, {}
     if isinstance(item, TextItem):
         kind = _LABEL_KINDS.get(str(item.label), ChunkKind.PARAGRAPH)
-        return (item.text or "").strip(), kind, None, _heading_metadata(item)
+        metadata = _heading_metadata(item)
+        if kind is ChunkKind.LIST:
+            metadata.update(_list_metadata(item))
+        return (item.text or "").strip(), kind, None, metadata
     return "", ChunkKind.UNKNOWN, None, {}
+
+
+def _list_metadata(item: TextItem) -> dict[str, str]:
+    """The shared LIST convention, read from the item's own fields.
+
+    docling's ``ListItem`` carries the two facts the convention asks for:
+    ``enumerated`` says whether the item belongs to a numbered list (so
+    ``list_type`` is ``ordered``) or a bulleted one, and ``marker`` is the
+    symbol that prefixes the item — the number for an enumerated list, the
+    bullet for the other. The marker's number is the item's ordinal, so
+    ``item_index`` is the number behind it (pc-7vp).
+
+    A model that carries neither field (an older docling) yields no
+    metadata, and the chunk renders as its own text — a backend that cannot
+    tell a bullet from a number must not invent one.
+    """
+    metadata: dict[str, str] = {}
+    enumerated = getattr(item, "enumerated", None)
+    if isinstance(enumerated, bool):
+        metadata["list_type"] = "ordered" if enumerated else "bullet"
+    marker = getattr(item, "marker", None)
+    if isinstance(marker, str):
+        digits = marker.strip().rstrip(".)]").strip()
+        if digits.isdigit():
+            metadata["item_index"] = str(int(digits) - 1)
+    return metadata
 
 
 def _heading_metadata(item: TextItem) -> dict[str, str]:

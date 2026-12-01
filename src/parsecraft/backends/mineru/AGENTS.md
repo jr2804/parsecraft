@@ -38,6 +38,17 @@ typed IR chunks.
   figure crops do not become `ExtractedAsset`s, and the page says so with
   the `images-not-extracted` warning. The FIGURE chunk stays: it carries the
   RECOGNIZED CAPTION, which is text, and only the picture is missing.
+- **The list convention is a CAPABILITY GAP here, and it says so:** the
+  shared LIST convention asks a backend for `list_type` (a bullet from a
+  number), `item_index` and `level`. This backend's layout vocabulary has
+  ONE list type — the checkpoint reports `list_item` and nothing about how
+  the list is marked — so its LIST chunks carry no list metadata and the
+  projection renders them as their own text (pc-7vp). That is the honest
+  answer, not a gap to paper over: extending the ported protocol to report
+  the marker would change what the checkpoint is asked for, and that can
+  only be measured with the model on a host that has it. A backend that
+  cannot tell a bullet from a number must not invent one — `docling`, whose
+  model does carry `enumerated` and `marker`, answers both.
 - **Protocol ported, not vendored:** the two-step layout/recognition protocol
   is reimplemented from `mineru-vl-utils` (Apache-2.0, attribution in the
   module docstrings). Layout runs on a 1036×1036 raster with `<|box_start|>`/

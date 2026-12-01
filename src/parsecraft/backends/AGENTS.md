@@ -104,6 +104,15 @@ registration + Python entry points) without editing this package.
   switch: it turns the figure surface off for every backend that honours the
   knob AND drops the assets at the IR level, so a backend that does not
   implement the knob still cannot leak its pictures.
+- **A shared CONVENTION is a contract every backend answers as far as it
+  can, and says where it stops.** The LIST convention (`list_type`,
+  `item_index`, `level` — see `ir/AGENTS.md`) is answered by `word`,
+  `native-markdown`, `native-html` and `docling` (whose model carries
+  `enumerated` and `marker`). A backend whose model cannot tell a bullet
+  from a number (`mineru`: its layout vocabulary has ONE list type) leaves
+  the keys out and says so in its own DOX — a chunk without `list_type`
+  renders as its own text, which is what "unknown" looks like. Inventing a
+  marker is worse than admitting the gap.
 - `ConversionRequest` carries all bounds (page range, timeout, cancellation,
   output/context budgets) — backends must honor them or return a typed
   `PassFailure`.

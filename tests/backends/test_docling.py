@@ -117,10 +117,24 @@ class _PictureItem:
 
 
 class _TextItem:
-    def __init__(self, text: str, label: str = "text", page_no: int | None = 1, level: int | None = None) -> None:
+    def __init__(
+        self,
+        text: str,
+        label: str = "text",
+        page_no: int | None = 1,
+        level: int | None = None,
+        enumerated: bool | None = None,
+        marker: str | None = None,
+    ) -> None:
         self.text = text
         self.label = label
         self.level = level
+        # docling's ListItem carries these two; a model without them yields
+        # no list metadata at all.
+        if enumerated is not None:
+            self.enumerated = enumerated
+        if marker is not None:
+            self.marker = marker
         self.prov = [] if page_no is None else [_Prov(page_no)]
 
 
@@ -866,6 +880,39 @@ def test_the_shared_figure_surface_knob_is_not_forwarded_to_the_engine(docling_s
     backend = _impl().create(BackendConfig(name="docling", options={"extract_images": False}))
     _convert(backend)
     assert all("extract_images" not in converter.options for converter in docling_stub.converters)
+
+
+def test_a_list_item_answers_the_shared_list_convention(docling_stub: _State) -> None:
+    """Docling's ListItem carries the two facts the convention asks for.
+
+    ``enumerated`` says whether the item belongs to a numbered list, and
+    ``marker`` is the symbol that prefixes it - so the list type AND the
+    item's ordinal reach the IR, and the projection can render them (pc-7vp).
+    """
+    docling_stub.pdf_pages = [""]
+    docling_stub.items = [
+        _TextItem("First", label="list_item", enumerated=True, marker="1."),
+        _TextItem("Second", label="list_item", enumerated=True, marker="2."),
+        _TextItem("Bullet", label="list_item", enumerated=False, marker="\u2022"),
+    ]
+    result = _convert(_impl().create(BackendConfig(name="docling")))
+    (page,) = result.pages
+    lists = [block for block in page.blocks if block.kind is ChunkKind.LIST]
+    assert [block.metadata["list_type"] for block in lists] == ["ordered", "ordered", "bullet"]
+    # The enumerated items carry their ordinal; the bullet has none - a bullet
+    # is not numbered, and the convention says so by leaving it out.
+    assert [block.metadata.get("item_index") for block in lists] == ["0", "1", None]
+
+
+def test_a_list_item_without_the_fields_answers_nothing(docling_stub: _State) -> None:
+    """A model that cannot tell a bullet from a number must not invent one."""
+    docling_stub.pdf_pages = [""]
+    docling_stub.items = [_TextItem("An item", label="list_item")]
+    result = _convert(_impl().create(BackendConfig(name="docling")))
+    (page,) = result.pages
+    listing = next(block for block in page.blocks if block.kind is ChunkKind.LIST)
+    assert "list_type" not in listing.metadata
+    assert "item_index" not in listing.metadata
 
 
 def test_figure_bbox_flips_the_bottomleft_provenance_frame(docling_stub: _State) -> None:
