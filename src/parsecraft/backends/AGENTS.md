@@ -33,6 +33,29 @@ registration + Python entry points) without editing this package.
   public PROJECTION of that table joined with the descriptors; they are never a
   second table, and their `pipeline`/`environment` imports are function-local
   because both packages import `parsecraft.backends`.
+- **A capability claim is MEASURED before it ships, through the public path,
+  and the numbers and the date go into the row that makes the claim.** Every
+  capability the project declares — a format, an activation, a port — is a
+  statement about the world, and a statement without evidence is the failure
+  shape the option declaration (pc-23b) and the dropped-backend record (pc-mv0)
+  already prevent one layer down. The measurement goes through the path a
+  CONSUMER uses (`parsecraft convert --backend …`, the CLI entry point), not
+  only the engine's own API: an adapter's own `convert()` is the backend's
+  path, the CLI's is the consumer's. Three outcomes are legitimate and each is
+  a result:
+  **DECLARED** — measured, with the numbers and the date in the row that makes
+  the claim (the `docling` legacy-office claim reads "a deck lands as one page
+  with a heading and a paragraph, two spreadsheets as one page each with a
+  table", 2026-12-01, docling.rs 2.89.1, measured through the backend's own
+  CLI path);
+  **DEFERRED** — the measurement needs a host this one is not (the `mineru`
+  activation's conversion half: the checkpoint and a GPU — the row says so and
+  the backend's DOX carries the commands to run it elsewhere);
+  **DECLINED** — the capability is not claimed at all (the marker-orchestration
+  port: the effort dial with its text-layer-first tier already ships behind the
+  `mineru` family, so a second carrier is not started, and the bar it must
+  clear is in `ocr/AGENTS.md`).
+  What is NOT legitimate is closing a claim by assertion.
 - **A format may be claimed as a last resort** (`capabilities.last_resort_formats`,
   pc-8be): the backend can read the format, but what it produces for it is a
   projection of the real thing, so the format has a proper owner. The claim is

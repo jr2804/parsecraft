@@ -107,6 +107,25 @@ scanned pages and page images, which no native backend can read.
   Page-type-dependent engine selection would be a new routing primitive for a
   bounded gain, and `equ` recognition is too weak to promise. Formula-critical
   documents belong with the heavyweight `ocr-*` extras.
+- **The marker orchestration (text-layer first, the model only where it is
+  needed) ships behind the family that can carry it, and a SECOND carrier needs
+  a measurement first.** The effort dial with its weight-free text-layer-first
+  tier belongs to the `mineru` family (see `../mineru/AGENTS.md`); this
+  family's backends are single-model recognisers — a page in, text out — and
+  their `analyze()` already reports the page's native text, so the ROUTING
+  keeps a text page away from an OCR backend in the first place. A second
+  carrier of the same orchestration (an effort tier behind `ocr-surya`) would
+  need three things this project does not have yet: (a) a benchmark that
+  compares the tier's output with the model's on the same pages — the OCR
+  family's own CER harness (`scripts/ocr_cer.py`, `mise run ocr-cer`) needs the
+  models and a GPU and has not been run, so even the resolution gate is
+  unmeasured; (b) the separate layout checkpoints pinned before any layout path
+  may use them; and (c) a live run of the engine's real output, because the
+  surya page prompt's `data-label`/`data-bbox` spans are phase-2 orchestration
+  material that is NOT parsed today (the adapter carries the model's HTML as
+  the page's text) — a mapping written against the prompt contract alone would
+  be a claim about the ENGINE, and an unproven claim is exactly what the
+  capability-claims epic (pc-f7f) exists to prevent.
 - Per-page generation budget and tokenizer-kwargs contracts are unchanged and
   live in the parent (`../AGENTS.md`); read them there rather than restating
   them here.
