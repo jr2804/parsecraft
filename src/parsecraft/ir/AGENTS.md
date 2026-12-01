@@ -50,6 +50,17 @@ from them.
   different backends. It is `None` when no pass produced the page.
 - Projection must stay deterministic and dependency-free: same
   `DocumentResult` → byte-identical Markdown.
+- **A LIST chunk is ONE list item, and it says what it is in its metadata.**
+  The convention every backend follows: `list_type` (`bullet` or `ordered`),
+  `item_index` (the item's ordinal within its list) and `level` (the nesting
+  depth, 0 = top). The projection renders the marker from them — a dash for a
+  bullet, the ordinal for an ordered item, indented by the level — so the
+  list's structure survives the projection. A LIST chunk WITHOUT
+  `list_type` renders as its own content: a backend that cannot tell a bullet
+  from a numbered list must not invent one (`docling` and `mineru` cannot;
+  `word`, `native-markdown` and `native-html` can). One chunk is one item
+  everywhere (pc-3vo): a backend that merges the items into one blob loses
+  the item boundaries a consumer cannot recover.
 - **A figure renders as an image link when its asset is a FILE, and as its
   own text when the asset is INLINED.** A `data:` URI is not inlined into
   the Markdown — megabytes of base64 help nobody — so the figure shows its

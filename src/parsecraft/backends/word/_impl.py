@@ -635,6 +635,11 @@ def _add_paragraph(
         kind = ChunkKind.LIST
         metadata["list_type"] = "ordered" if paragraph.list_info.list_type is _ListType.NUMBERED else "bullet"
         metadata["level"] = str(paragraph.list_info.level)
+        if paragraph.list_info.number is not None:
+            # The engine reports the item's ordinal within its list; the
+            # shared LIST convention keeps it (the projection renders the
+            # marker from it).
+            metadata["item_index"] = str(paragraph.list_info.number - 1)
     if text:
         builder.add(kind, text, metadata)
     images.emit(builder, paragraph.images)

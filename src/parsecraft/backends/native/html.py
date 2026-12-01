@@ -251,7 +251,12 @@ class _HtmlChunkParser(HTMLParser):
             )
             return
         list_type = "bullet" if context.tag == "ul" else "ordered"
-        self._emit(ChunkKind.LIST, "\n".join(context.items), {"list_type": list_type})
+        # One chunk PER LIST ITEM (pc-3vo): merging the items into one blob
+        # loses the item boundaries a consumer cannot recover, and every other
+        # backend emits one item per chunk. The shared LIST convention adds
+        # the ordinal, so an ordered list keeps its numbering.
+        for item_index, item in enumerate(context.items):
+            self._emit(ChunkKind.LIST, item, {"list_type": list_type, "item_index": str(item_index)})
 
     def _flush_table(self) -> None:
         table = self._table or []

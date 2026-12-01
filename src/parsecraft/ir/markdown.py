@@ -74,9 +74,43 @@ def to_markdown(result: DocumentResult) -> str:
 def render_page(page: PageResult) -> str:
     """Render one page: marker comment, then every block in reading order."""
     assets = _asset_uris(page)
-    body = "\n\n".join(render_block(block, assets) for block in page.blocks)
+    body = _blocks_text(page.blocks, assets)
     marker = f"<!-- page {page.page_number} -->"
     return f"{marker}\n\n{body}" if body else marker
+
+
+def _blocks_text(blocks: list[StructuredChunk], assets: Mapping[str, str]) -> str:
+    """The page's blocks as one text, separated by a blank line.
+
+    Consecutive LIST chunks are ONE list, so they are joined by a single
+    newline: a blank line between them would make the list a "loose" one,
+    which every renderer wraps its items in paragraphs.
+    """
+    parts: list[str] = []
+    previous: StructuredChunk | None = None
+    for block in blocks:
+        rendered = render_block(block, assets)
+        if not rendered:
+            continue
+        if previous is not None and _same_list(previous, block) and parts:
+            parts[-1] = f"{parts[-1]}\n{rendered}"
+        else:
+            parts.append(rendered)
+        previous = block
+    return "\n\n".join(parts)
+
+
+def _same_list(previous: StructuredChunk, block: StructuredChunk) -> bool:
+    """Whether two chunks are items of ONE list.
+
+    Two list chunks of the same KIND are one list — a deeper level is a
+    nested item of it. Two lists of DIFFERENT kinds are not: an ordered list
+    that does not start at 1 cannot interrupt the paragraph before it, so
+    the two are kept apart by a blank line.
+    """
+    if previous.kind is not ChunkKind.LIST or block.kind is not ChunkKind.LIST:
+        return False
+    return previous.metadata.get("list_type") == block.metadata.get("list_type")
 
 
 def render_block(chunk: StructuredChunk, assets: Mapping[str, str] | None = None) -> str:
@@ -89,10 +123,53 @@ def render_chunk(chunk: StructuredChunk, assets: Mapping[str, str] | None = None
     """Render a chunk's own content according to its kind (no descendants)."""
     if chunk.kind is ChunkKind.FIGURE:
         return _figure(chunk, assets)
+    if chunk.kind is ChunkKind.LIST:
+        return _list(chunk)
     renderer = _BY_KIND.get(chunk.kind)
     if renderer is None:
         return chunk.content
     return renderer(chunk)
+
+
+def _list(chunk: StructuredChunk) -> str:
+    """A list item as a Markdown list item.
+
+    The convention the IR states for a LIST chunk: ``list_type`` says the
+    list's kind (``bullet`` or ``ordered``), ``item_index`` the item's
+    ordinal within it, and ``level`` the nesting depth (0 = top). One chunk
+    is ONE item, so the marker goes on its first line and the rest of the
+    content stays as the item's continuation lines.
+
+    A LIST chunk WITHOUT ``list_type`` renders as its own content: a backend
+    that cannot tell a bullet from a numbered list must not invent one.
+    """
+    list_type = chunk.metadata.get("list_type")
+    if list_type is None:
+        return chunk.content
+    marker = _list_marker(list_type, chunk.metadata.get("item_index"))
+    indent = _list_indent(chunk.metadata.get("level"))
+    lines = chunk.content.split("\n")
+    rendered = [f"{indent}{marker}{lines[0]}"]
+    rendered.extend(f"{indent}{line}" if line else "" for line in lines[1:])
+    return "\n".join(rendered)
+
+
+def _list_marker(list_type: str, item_index: str | None) -> str:
+    """The marker of one list item: a dash, or the item's ordinal."""
+    if list_type != "ordered":
+        return "- "
+    if item_index is not None and item_index.isdigit():
+        return f"{int(item_index) + 1}. "
+    # CommonMark numbers an ordered list from the first marker, so "1." is
+    # the honest rendering of an item whose ordinal is unknown.
+    return "1. "
+
+
+def _list_indent(level: str | None) -> str:
+    """The indentation of a nested list item (two spaces per level)."""
+    if level is None or not level.isdigit():
+        return ""
+    return "  " * int(level)
 
 
 def _asset_uris(page: PageResult) -> dict[str, str]:

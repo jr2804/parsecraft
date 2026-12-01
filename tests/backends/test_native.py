@@ -440,9 +440,13 @@ def test_html_full_document_mapping() -> None:
     backend = html_module.factory(_config("native-html"))
     result = backend.convert(_request(html.encode()))
     kinds = _kinds(result)
+    # One chunk PER LIST ITEM (pc-3vo): the two-item bullet list and the
+    # two-item ordered list are four chunks, not two blobs.
     assert kinds == [
         ChunkKind.HEADING,
         ChunkKind.PARAGRAPH,
+        ChunkKind.LIST,
+        ChunkKind.LIST,
         ChunkKind.LIST,
         ChunkKind.LIST,
         ChunkKind.TABLE,
@@ -452,13 +456,15 @@ def test_html_full_document_mapping() -> None:
     ]
     blocks = result.pages[0].blocks
     assert blocks[0].metadata == {"heading_level": "1"}
-    assert blocks[2].metadata == {"list_type": "bullet"}
-    assert blocks[3].metadata == {"list_type": "ordered"}
-    assert blocks[4].content == "| id | name |\n| --- | --- |\n| 1 | one |"
-    assert blocks[5].content == "deep thought"
-    assert blocks[6].content == "x = 1"
-    assert blocks[6].metadata == {"language": "python"}
-    assert blocks[7].content == "trailing paragraph"
+    assert blocks[2].metadata == {"list_type": "bullet", "item_index": "0"}
+    assert blocks[3].metadata == {"list_type": "bullet", "item_index": "1"}
+    assert blocks[4].metadata == {"list_type": "ordered", "item_index": "0"}
+    assert blocks[5].metadata == {"list_type": "ordered", "item_index": "1"}
+    assert blocks[6].content == "| id | name |\n| --- | --- |\n| 1 | one |"
+    assert blocks[7].content == "deep thought"
+    assert blocks[8].content == "x = 1"
+    assert blocks[8].metadata == {"language": "python"}
+    assert blocks[9].content == "trailing paragraph"
     assert [b.reading_order for b in blocks] == list(range(len(blocks)))
 
 
@@ -600,9 +606,11 @@ def test_html_finish_flushes_open_code_block() -> None:
 def test_html_missing_close_tags_finalize_items_and_rows() -> None:
     backend = html_module.factory(_config("native-html"))
     result = backend.convert(_request(b"<ul><li>one<li>two</li></ul><table><tr><td>cell</table>"))
-    assert _kinds(result) == [ChunkKind.LIST, ChunkKind.TABLE]
-    assert _contents(result)[0] == "one\ntwo"
-    assert "cell" in _contents(result)[1]
+    # One chunk per item (pc-3vo): the unclosed list still yields two items.
+    assert _kinds(result) == [ChunkKind.LIST, ChunkKind.LIST, ChunkKind.TABLE]
+    assert _contents(result)[0] == "one"
+    assert _contents(result)[1] == "two"
+    assert "cell" in _contents(result)[2]
     closed_row = backend.convert(_request(b"<table><tr><td>row cell</tr></table>"))
     assert _kinds(closed_row) == [ChunkKind.TABLE]
     assert "row cell" in _contents(closed_row)[0]

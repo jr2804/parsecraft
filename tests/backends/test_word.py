@@ -178,6 +178,31 @@ def test_convert_maps_the_document_onto_typed_chunks(undoc_stub: dict[str, Any])
     assert result.pages[1].blocks[0].metadata["section"] == "Slide 2"
 
 
+def test_a_list_keeps_the_convention_the_projection_renders(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The engine's ordinal and nesting depth reach the IR.
+
+    The shared LIST convention: ``list_type``, ``item_index`` (the ordinal
+    within the list) and ``level`` (the nesting depth). The projection
+    renders the marker from them, so a numbered list keeps its numbering.
+    """
+    model = _model()
+    model["sections"][0].pop("header")
+    model["sections"][0].pop("footer")
+    model["sections"][0].pop("notes")
+    model["sections"][0]["content"] = [
+        {"type": "Paragraph", "runs": [{"text": "First"}], "list_info": {"list_type": "numbered", "level": 0, "number": 1}},
+        {"type": "Paragraph", "runs": [{"text": "Nested"}], "list_info": {"list_type": "numbered", "level": 1, "number": 1}},
+        {"type": "Paragraph", "runs": [{"text": "Second"}], "list_info": {"list_type": "numbered", "level": 0, "number": 2}},
+    ]
+    _install_engine(monkeypatch, model=model)
+    page = factory(_CONFIG).convert(_request()).pages[0]
+    assert [(block.metadata["list_type"], block.metadata["level"], block.metadata["item_index"]) for block in page.blocks] == [
+        ("ordered", "0", "0"),
+        ("ordered", "1", "0"),
+        ("ordered", "0", "1"),
+    ]
+
+
 def test_a_table_becomes_a_grid_with_its_merge_spans(undoc_stub: dict[str, Any]) -> None:
     """The merged cell occupies its span; the merge itself survives."""
     backend = factory(_CONFIG)

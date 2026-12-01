@@ -54,6 +54,73 @@ def test_every_chunk_kind_renders_deterministically(
     assert render_block(_chunk(kind, content, **metadata)) == expected
 
 
+def test_a_list_chunk_renders_as_a_markdown_list() -> None:
+    """The shared LIST convention: the marker comes from the metadata."""
+    page = _document(_chunk(ChunkKind.LIST, "one", list_type="bullet"))
+    assert to_markdown(page).strip().endswith("- one")
+
+
+def test_an_ordered_list_renders_its_ordinal() -> None:
+    """The item's ordinal is the metadata the projection renders."""
+    page = _document(*_list_items("first", "second", list_type="ordered"))
+    assert "1. first\n2. second" in to_markdown(page)
+
+
+def test_a_nested_list_item_is_indented() -> None:
+    """The nesting depth is the metadata the projection renders."""
+    page = _document(
+        _chunk(ChunkKind.LIST, "parent", list_type="ordered", item_index="0", level="0"),
+        StructuredChunk(
+            id="c-LIST-child",
+            kind=ChunkKind.LIST,
+            content="child",
+            page_number=1,
+            reading_order=1,
+            metadata={"list_type": "ordered", "item_index": "0", "level": "1"},
+        ),
+    )
+    assert "1. parent\n  1. child" in to_markdown(page)
+
+
+def test_consecutive_items_of_one_list_are_joined_tightly() -> None:
+    """A blank line between the items would make the list a loose one."""
+    page = _document(*_list_items("one", "two", list_type="bullet"))
+    assert "- one\n- two" in to_markdown(page)
+
+
+def test_two_lists_of_different_kinds_are_kept_apart() -> None:
+    """An ordered list that does not start at 1 cannot interrupt a paragraph."""
+    page = _document(
+        _chunk(ChunkKind.LIST, "one", list_type="bullet", item_index="0"),
+        StructuredChunk(
+            id="c-LIST-two",
+            kind=ChunkKind.LIST,
+            content="two",
+            page_number=1,
+            reading_order=1,
+            metadata={"list_type": "ordered", "item_index": "0"},
+        ),
+    )
+    assert "- one\n\n1. two" in to_markdown(page)
+
+
+def test_a_list_without_a_type_renders_as_its_own_text() -> None:
+    """A backend that cannot tell a bullet from a number must not invent one."""
+    assert render_block(_chunk(ChunkKind.LIST, "one")) == "one"
+
+
+def test_an_ordered_list_without_an_ordinal_starts_at_one() -> None:
+    """CommonMark numbers an ordered list from its first marker."""
+    page = _document(_chunk(ChunkKind.LIST, "one", list_type="ordered"))
+    assert "1. one" in to_markdown(page)
+
+
+def test_an_unknown_level_leaves_the_item_unindented() -> None:
+    """A level that is not a number is no level."""
+    page = _document(_chunk(ChunkKind.LIST, "one", list_type="bullet", level="x"))
+    assert "- one" in to_markdown(page)
+
+
 def test_header_footer_cannot_break_out_of_comment() -> None:
     rendered = render_block(_chunk(ChunkKind.HEADER, "evil --> drop"))
     assert rendered == "<!-- header: evil -- > drop -->"
@@ -259,6 +326,40 @@ def _chunk(kind: ChunkKind, content: str, **metadata: str) -> StructuredChunk:
         reading_order=0,
         metadata=metadata,
     )
+
+
+def _items(kind: ChunkKind, *contents: str, **metadata: str) -> list[StructuredChunk]:
+    """Several chunks of one kind, numbered so their ids stay unique."""
+    return [
+        StructuredChunk(
+            id=f"c-{kind}-{index}",
+            kind=kind,
+            content=content,
+            page_number=1,
+            reading_order=index,
+            metadata=metadata,
+        )
+        for index, content in enumerate(contents)
+    ]
+
+
+def _list_items(*contents: str, list_type: str, level: str | None = None) -> list[StructuredChunk]:
+    """List items carrying the shared LIST convention, one ordinal each."""
+    return [
+        StructuredChunk(
+            id=f"c-LIST-{index}",
+            kind=ChunkKind.LIST,
+            content=content,
+            page_number=1,
+            reading_order=index,
+            metadata={
+                "list_type": list_type,
+                "item_index": str(index),
+                **({} if level is None else {"level": level}),
+            },
+        )
+        for index, content in enumerate(contents)
+    ]
 
 
 def _document(*chunks: StructuredChunk) -> DocumentResult:
