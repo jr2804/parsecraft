@@ -41,7 +41,11 @@ a `DocumentResult` with `TraceEntry` records — no silent drops.
   sibling can do the job. An analyzer that cannot run fails the whole
   conversion with "the X binary is not available" while another claimer
   could have read the document. The historical behaviour (no host facts
-  given) is unchanged.
+  given) is unchanged. Among the backends that need an extra, the format's
+  PREFERRED reader (`routing.rules.PREFERRED_BACKENDS_BY_FORMAT`) analyzes
+  it — name order alone would let a sibling engine that this host cannot run
+  decide that the document is unreadable, and the analyzer's failure is fatal
+  to the whole conversion.
 - Unknown suffixes and extensionless files use `sniff_text_plain` before the
   CLI routes them as `text/plain`; `MEDIA_TYPES` remains the suffix map.
   The bounded BOM/binaryornot check is heuristic, not a security gate: it can

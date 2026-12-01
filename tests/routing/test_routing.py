@@ -1949,6 +1949,126 @@ def test_a_last_resort_claim_does_not_demote_a_backend_that_cannot_deliver() -> 
     assert plan.pages[0].candidates == ["pandoc", "docling"]
 
 
+# ── the preferred reader for a format (the office family) ───────────────────
+
+
+def test_the_preferred_reader_leads_while_its_extra_is_installed() -> None:
+    """A format has a native reader; it leads the chain when it is there.
+
+    The office formats are read in process by one light engine, so the
+    backend that renders the document through LibreOffice first — and the
+    heavier parser — both wait behind it.
+    """
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("docling", (office,), group="docling"),
+        make_desc("liteparse", (office,), format_engines={office: "libreoffice"}),
+        make_desc("word", (office,), group="word"),
+    ]
+    constraints = full_constraints(
+        formats={office},
+        engines={"libreoffice"},
+        installed_extras={"docling", "word"},
+    )
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "word"
+    assert plan.pages[0].candidates[0] == "word"
+
+
+def test_the_preferred_reader_leads_over_a_dependency_free_candidate() -> None:
+    """The preference outranks the execution tier.
+
+    A backend that can only serve the document by rendering it elsewhere is
+    not the format's native reader, whatever its dependency footprint.
+    """
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("pymupdf", (office,)),
+        make_desc("word", (office,), group="word"),
+    ]
+    constraints = full_constraints(formats={office}, installed_extras={"word"})
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "word"
+
+
+def test_the_preferred_reader_does_not_lead_when_its_extra_is_absent() -> None:
+    """Without the extra there is no preferred reader — the sibling leads."""
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("docling", (office,), group="docling"),
+        make_desc("word", (office,), group="word"),
+    ]
+    constraints = full_constraints(formats={office}, installed_extras={"docling"})
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "docling"
+    assert [exclusion.backend for exclusion in plan.excluded] == ["word"]
+
+
+def test_naming_another_backend_outranks_the_preference() -> None:
+    """The caller's explicit choice is the caller's choice."""
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("docling", (office,), group="docling"),
+        make_desc("word", (office,), group="word"),
+    ]
+    constraints = full_constraints(
+        formats={office},
+        installed_extras={"docling", "word"},
+        preferred_backend="docling",
+    )
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "docling"
+
+
+def test_the_preference_is_scoped_to_the_format() -> None:
+    """A format with no preferred reader keeps the ordinary order."""
+    descriptors = [
+        make_desc("docling", ("text/html",), group="docling"),
+        make_desc("word", ("text/html",), group="word"),
+    ]
+    constraints = full_constraints(formats={"text/html"}, installed_extras={"docling", "word"})
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "docling"
+
+
+def test_the_preference_does_not_touch_an_ocr_page() -> None:
+    """A page that needs OCR is served by the harness that reads it."""
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("ocr-qianfan", (office,), group="ocr"),
+        make_desc("word", (office,), group="word"),
+    ]
+    constraints = full_constraints(
+        formats={office},
+        installed_extras={"ocr", "word"},
+        allow_ocr=True,
+    )
+
+    plan = plan_route(make_analysis([make_signal(1, native=False)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "ocr-qianfan"
+
+
+def test_the_preferred_reader_for_several_formats_needs_them_to_agree() -> None:
+    """A source that is two things at once has no single preferred reader."""
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("docling", (office, "text/html"), group="docling"),
+        make_desc("word", (office, "text/html"), group="word"),
+    ]
+    constraints = full_constraints(
+        formats={office, "text/html"},
+        installed_extras={"docling", "word"},
+    )
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "docling"
+
+
 def make_analysis(signals: list[PageSignal], page_count: int, codes: tuple[str, ...] = ()) -> AnalysisResult:
     diagnostics = [Diagnostic(level=DiagnosticLevel.INFO, code=code, message=f"synthetic hint {code}") for code in codes]
     return AnalysisResult(source_hash="0" * 64, page_count=page_count, signals=signals, diagnostics=diagnostics)

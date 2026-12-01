@@ -91,6 +91,25 @@ identical plan.
   verdict to enforce it (a planner-level demotion can turn a legal order into
   an illegal one — the tier-cap and OCR-lead guards would then see an order
   the judge never returned).
+- **A format may have a PREFERRED reader** (`PREFERRED_BACKENDS_BY_FORMAT`):
+  a format whose native reader is installed gets that reader as its LEAD, and
+  the rule is scoped to the FORMAT: the office family is read in process by
+  one light engine (`word`), so it leads there instead of a backend that
+  renders the document through LibreOffice first or runs a heavier parser.
+  `rules.preferred_backend_for` is the one reader; the DETERMINISTIC judge
+  applies it as the FIRST component of its sort key, ahead of the execution
+  tier (a dependency-free candidate that could only serve the document by
+  rendering it elsewhere is not the format's native reader) and behind
+  deliverability (a backend that cannot produce the document on this host is
+  demoted, never hidden). It applies to a NATIVE page only — a page that needs
+  OCR is served by the harness that reads it, and the OCR-lead guard would
+  refuse the order otherwise. It changes no eligibility: the backend is
+  dropped when its extra is absent, and the caller's explicit choice
+  (`preferred_backend`) still puts the backend the caller named first — naming
+  a backend is the caller choosing, not the judge ranking. The ANALYZER follows
+  the same table (`pipeline.analysis.choose_analyzer`), because name order
+  alone would let a sibling engine that cannot run on this host decide that
+  the document is unreadable.
 - **The pass cap keeps the declared last resort** (pc-8be): `max_passes` caps
   the passes the caller pays for, and a candidate that declared the source
   format a last resort stays in the chain anyway. It never leads, so it costs

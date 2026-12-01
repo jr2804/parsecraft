@@ -44,6 +44,31 @@ DEGRADED_SHORT_TEXT_CODE = "degraded-short-text"
 DEGRADED_BLANK_PAGE_CODE = "degraded-blank-page"
 
 
+#: The backend that leads for a source FORMAT, when it is installed and
+#: eligible — the format-scoped twin of :data:`PREFERRED_BACKENDS`, which
+#: names the reader per INTENT.
+#:
+#: A format names its preferred reader because the FORMAT has a native
+#: reader: the office family is read in process by one light engine, with no
+#: system binary and no model weights, while the alternatives either render
+#: the document through LibreOffice first, run a heavier parser, or produce a
+#: lossy projection of it. Naming the reader here is a POLICY of this project
+#: (like the intent table), never a claim a backend makes about itself.
+#:
+#: The rule is a RANKING fact, not an eligibility fact: the backend is
+#: dropped when its extra is absent, and the caller's own choice
+#: (``--backend X``) still wins over it — naming a backend is the caller
+#: choosing, not the judge ranking.
+PREFERRED_BACKENDS_BY_FORMAT: dict[str, str] = {
+    "application/msword": "word",
+    "application/vnd.ms-excel": "word",
+    "application/vnd.ms-powerpoint": "word",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": "word",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "word",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "word",
+}
+
+
 class IntentRule(BaseModel):
     """One row of the signal→intent table (first match wins)."""
 
@@ -234,6 +259,24 @@ def format_is_last_resort(descriptor: BackendDescriptor, formats: Collection[str
     if not claims:
         return False
     return all(media_type in claims for media_type in formats)
+
+
+def preferred_backend_for(formats: Collection[str] | None) -> str | None:
+    """The backend that leads for these source formats, if one is named.
+
+    The one reader of :data:`PREFERRED_BACKENDS_BY_FORMAT`. A format names
+    at most one preferred reader; when the source carries several formats
+    they must AGREE — a source that is a Word document and something else has
+    no single preferred reader, and the rule does not apply. With no source
+    format known (an empty set) there is nothing to scope the rule to, so it
+    does not apply either.
+    """
+    if not formats:
+        return None
+    names = {PREFERRED_BACKENDS_BY_FORMAT.get(media_type) for media_type in formats}
+    if len(names) != 1:
+        return None
+    return names.pop()
 
 
 def extraction_tier(descriptor: BackendDescriptor) -> int:

@@ -940,6 +940,36 @@ def test_choose_analyzer_uses_the_base_install_analyzer_per_real_format() -> Non
         assert chosen.name == expected, media_type
 
 
+def test_choose_analyzer_prefers_the_formats_preferred_reader() -> None:
+    """The format's preferred reader analyzes it, when only extras claim it.
+
+    A legacy Word file has two extra-backed claimers, and name order alone
+    would pick the alphabetically first one — which may be an engine this
+    host cannot run at all. The preferred reader is the one the format
+    names, so it analyzes the format too.
+    """
+    claimers = [
+        make_descriptor("docling", formats=("application/msword",), group="docling"),
+        make_descriptor("word", formats=("application/msword",), group="word"),
+    ]
+    chosen = choose_analyzer(claimers, "application/msword", installed_extras={"docling", "word"})
+    assert chosen.name == "word"
+
+
+def test_choose_analyzer_keeps_the_base_install_analyzer_over_the_preferred_one() -> None:
+    """The base-install analyzer still wins: cheap inspection beats a preference."""
+    claimers = [
+        make_descriptor("pymupdf", formats=("application/vnd.openxmlformats-officedocument.wordprocessingml.document",)),
+        make_descriptor("word", formats=("application/vnd.openxmlformats-officedocument.wordprocessingml.document",), group="word"),
+    ]
+    chosen = choose_analyzer(
+        claimers,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        installed_extras={"word"},
+    )
+    assert chosen.name == "pymupdf"
+
+
 def test_choose_analyzer_is_deterministic_across_input_order() -> None:
     claimers = _claimers()
     expected = choose_analyzer(claimers, "image/png", installed_extras={"ocr-z"}).name

@@ -29,7 +29,7 @@ from parsecraft.routing.classifier import (
     OcrFacts,
     PageOcrClassifier,
 )
-from parsecraft.routing.rules import FEATURE_TABLE_CODE, format_engine, is_ocr
+from parsecraft.routing.rules import FEATURE_TABLE_CODE, PREFERRED_BACKENDS_BY_FORMAT, format_engine, is_ocr
 
 #: Suffix → MIME for every source class this package can consume. Values
 #: must be claimed by at least one registered backend (invariant-tested).
@@ -323,7 +323,7 @@ def choose_analyzer(
     if engines is not None:
         runnable = [descriptor for descriptor in pool if _engine_available(descriptor, media_type, engines)]
         pool = runnable if runnable else pool
-    return sorted(pool, key=_analyzer_key)[0]
+    return sorted(pool, key=lambda descriptor: _analyzer_key(descriptor, media_type))[0]
 
 
 def _engine_available(descriptor: BackendDescriptor, media_type: str, engines: Collection[str]) -> bool:
@@ -332,7 +332,7 @@ def _engine_available(descriptor: BackendDescriptor, media_type: str, engines: C
     return engine is None or engine in engines
 
 
-def _analyzer_key(descriptor: BackendDescriptor) -> tuple[bool, bool, str]:
+def _analyzer_key(descriptor: BackendDescriptor, media_type: str) -> tuple[bool, bool, bool, str]:
     """Base-install, non-OCR analyzers first, then in-package before delegated.
 
     The SECOND element is the pc-s7g constraint (user ruling: "constrain it"): a
@@ -357,6 +357,14 @@ def _analyzer_key(descriptor: BackendDescriptor) -> tuple[bool, bool, str]:
     to the raster OCR engine. OCR routes are the fallback family by design
     (routing's NATIVE-lead rule), never the signal source while a base native
     can analyze the format.
+
+    The THIRD element is the format's preferred reader
+    (``routing.rules.PREFERRED_BACKENDS_BY_FORMAT``): among the backends that
+    need an extra, the one the format prefers analyzes it. It is a tie-break
+    on name order otherwise, and name order is arbitrary where the choice
+    decides whether the document is read at all: a legacy Word file has two
+    extra-backed claimers, and the alphabetically first one may be an engine
+    this host cannot run.
     """
     capabilities = descriptor.capabilities
     base_non_ocr = not is_ocr(descriptor) and capabilities.optional_dependency_group is None
@@ -368,7 +376,8 @@ def _analyzer_key(descriptor: BackendDescriptor) -> tuple[bool, bool, str]:
     # pymupdf on PDFs and restores the pre-promotion behaviour on images (an OCR
     # backend analyzes). Ordering, not a pool exclusion: a delegated analyzer is
     # still the last resort for a format nothing else claims.
-    return (capabilities.delegated_analysis, not base_non_ocr, descriptor.name)
+    preferred = PREFERRED_BACKENDS_BY_FORMAT.get(media_type)
+    return (capabilities.delegated_analysis, not base_non_ocr, descriptor.name != preferred, descriptor.name)
 
 
 def _extra_available(descriptor: BackendDescriptor, installed_extras: Collection[str]) -> bool:

@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from parsecraft.backends.protocol import BackendDescriptor
 from parsecraft.ir.models import PageSignal
 from parsecraft.routing.models import Intent, RoutingPreference
-from parsecraft.routing.rules import FeatureHints, format_engine, format_is_last_resort, is_ocr
+from parsecraft.routing.rules import FeatureHints, format_engine, format_is_last_resort, is_ocr, preferred_backend_for
 
 #: Preferred backend per OCR flavor (code-owned naming contract).
 #:
@@ -87,7 +87,9 @@ class RoutingJudge(Protocol):
 
 
 class DeterministicJudge(RoutingJudge):
-    """Cheapest sufficient, family first: preferred model → native family (dependency-free first, extra-backed parsers after) → OCR → VRAM → name.
+    """Cheapest sufficient, family first: the format's preferred reader →
+    preferred model → native family (dependency-free first, extra-backed
+    parsers after) → OCR → VRAM → name.
 
     ``preference`` turns the VRAM tiebreak inside one family: ``SPEED`` and
     ``BALANCED`` (the default) take the smallest declared
@@ -111,12 +113,13 @@ class DeterministicJudge(RoutingJudge):
     The default empty set is the honest shape for a caller with no host facts:
     every extra-gated convert is then ranked as extra-backed.
 
-    ``formats`` names the source's media types, and it is what the two
-    format-scoped rules hang on: a backend that needs a system binary for
-    THIS source is a parser among parsers, and a backend that claims this
-    source only as a last resort never leads while another candidate covers
-    it. Both are scoped to the format, so the same backend keeps its place for
-    the formats it reads in-process.
+    ``formats`` names the source's media types, and it is what the three
+    format-scoped rules hang on: the format's PREFERRED reader leads the
+    chain, a backend that needs a system binary for THIS source is a parser
+    among parsers, and a backend that claims this source only as a last
+    resort never leads while another candidate covers it. All three are
+    scoped to the format, so the same backend keeps its place for the formats
+    it reads in-process.
     """
 
     def __init__(
@@ -292,7 +295,7 @@ def _sort_key(
     preference: RoutingPreference,
     installed_extras: frozenset[str] = frozenset(),
     formats: frozenset[str] = frozenset(),
-) -> tuple[int, int, int, float, str]:
+) -> tuple[int, int, int, int, float, str]:
     preferred = PREFERRED_BACKENDS[intent]
     ocr = is_ocr(descriptor)
     if intent is Intent.NATIVE:
@@ -323,12 +326,31 @@ def _sort_key(
     else:
         family_rank = 0 if ocr else 1
     return (
+        _format_preference(descriptor, formats, intent),
         family_rank,
         _not_deliverable(descriptor, installed_extras),
         _last_resort(descriptor, formats),
         _strength(descriptor.capabilities.estimated_vram_gb, preference),
         descriptor.name,
     )
+
+
+def _format_preference(descriptor: BackendDescriptor, formats: frozenset[str], intent: Intent) -> int:
+    """0 when this backend is the preferred reader for the source format.
+
+    The format-scoped preference comes FIRST in the key, ahead of the
+    execution tier: a format's native reader leads even over a
+    dependency-free candidate that could only serve the document by
+    rendering it through another tool. It applies to a NATIVE page only —
+    a page that needs OCR is served by the harness that reads it, and the
+    OCR-lead guard would refuse the order otherwise.
+    """
+    if intent is not Intent.NATIVE:
+        return 1
+    preferred = preferred_backend_for(formats)
+    if preferred is None:
+        return 1
+    return 0 if descriptor.name == preferred else 1
 
 
 def _engine_gated(descriptor: BackendDescriptor, formats: frozenset[str]) -> bool:
