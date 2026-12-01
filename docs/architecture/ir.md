@@ -91,6 +91,7 @@ contract consumers diff against, so the renderer stays in-package.
 | `code` | Fenced block using `metadata["language"]` |
 | `formula` | `$$` block |
 | `quote` | Each line prefixed with `>` |
+| `list` | One list item, marked from its metadata: a dash for `list_type: bullet`, the ordinal for `list_type: ordered`, indented by `level`. A chunk without `list_type` renders as its own content |
 | `header` | `<!-- header: ... -->` comment |
 | `footer` | `<!-- footer: ... -->` comment |
 | all others | Content verbatim |
@@ -103,6 +104,13 @@ Projection rules:
   An empty document renders the empty string.
 - No silent drops: every block of every page appears in the output. This is
   pinned by `test_no_silent_drops_every_content_appears`.
+- A `list` chunk renders as a **Markdown list item**: the marker comes from
+  the chunk's metadata (`list_type`, `item_index`, `level`), so the list's
+  structure survives the projection. Consecutive items of ONE list are joined
+  by a single newline — a blank line between them would make the list a
+  "loose" one, which every renderer wraps its items in paragraphs. Two lists
+  of DIFFERENT kinds are kept apart by a blank line: an ordered list that
+  does not start at 1 cannot interrupt the paragraph before it.
 - A `figure` chunk renders as an **image link** when the page's asset for it
   points at a FILE (`![alt](path)`), and as the chunk's own text when the
   asset is INLINED (a `data:` URI — inlining megabytes of base64 into a
