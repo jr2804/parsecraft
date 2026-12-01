@@ -93,7 +93,9 @@ def chunks_for_page(
     same document; the function adds this page's texts to it, so one instance
     threads the whole document and running headers are dropped where they
     repeat. Passing ``None`` (the default) disables the running-header filter,
-    which is what a single-page conversion wants.
+    which is what a single-page conversion wants. A repeated line in the
+    margin band is TYPED as a ``HEADER`` or ``FOOTER`` chunk, not dropped
+    (pc-aje): it leaves the body flow, but it does not vanish.
     """
     return [chunk for chunk, _y in positioned_chunks_for_page(items, page_number=page_number, page_height=page_height, seen_texts=seen_texts)]
 
@@ -114,10 +116,16 @@ def positioned_chunks_for_page(
     """
     lines = classify_lines(lines_of(items))
     kept: list[_Line] = []
+    running: list[_Line] = []
     for line in lines:
         if not line.text:
             continue
         if seen_texts is not None and _is_running_header(line, page_height, seen_texts):
+            # A repeated line in the margin band is a running header or
+            # footer. It leaves the body flow, but it does NOT vanish: it is
+            # typed as the HEADER or FOOTER chunk it is, the way the office
+            # and layout backends type theirs (pc-aje).
+            running.append(line)
             continue
         kept.append(line)
         if seen_texts is not None:
@@ -140,6 +148,21 @@ def positioned_chunks_for_page(
         )
         index += 1
         pending = []
+
+    for line in running:
+        chunks.append(
+            (
+                _chunk(
+                    page_number,
+                    index,
+                    _running_kind(line, page_height),
+                    line.text,
+                    reading_order=index,
+                ),
+                line.y,
+            )
+        )
+        index += 1
 
     for line in kept:
         if line.level:
@@ -273,6 +296,12 @@ def _is_running_header(line: _Line, page_height: float, seen: set[str]) -> bool:
         return False
     band = page_height * HEADER_BAND
     return line.y <= band or line.y >= page_height - band
+
+
+def _running_kind(line: _Line, page_height: float) -> ChunkKind:
+    """Which kind a running line is: the top band is a header, the bottom a footer."""
+    band = page_height * HEADER_BAND
+    return ChunkKind.HEADER if line.y <= band else ChunkKind.FOOTER
 
 
 def _chunk(

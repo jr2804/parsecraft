@@ -79,7 +79,13 @@ def test_headings_stay_separate_chunks_with_their_level() -> None:
     assert chunks[0].id == "liteparse-p2-b0"
 
 
-def test_a_running_header_repeated_in_the_margin_band_is_dropped() -> None:
+def test_a_running_header_repeated_in_the_margin_band_is_typed_not_dropped() -> None:
+    """The header leaves the body flow, but it does not VANISH (pc-aje).
+
+    It becomes the HEADER chunk it is — the shape the office and layout
+    backends emit — so a consumer sees the running header instead of a gap
+    where it was.
+    """
     seen: set[str] = set()
     first = chunks_for_page(
         [item("Recommendation ITU-T P.863", y=30.0, size=14.0, bold=True), item("body", y=200.0)],
@@ -95,7 +101,26 @@ def test_a_running_header_repeated_in_the_margin_band_is_dropped() -> None:
         page_height=800.0,
         seen_texts=seen,
     )
-    assert [chunk.content for chunk in second] == ["body two"]
+    assert [chunk.kind for chunk in second] == [ChunkKind.HEADER, ChunkKind.PARAGRAPH]
+    assert [chunk.content for chunk in second] == ["Recommendation ITU-T P.863", "body two"]
+
+
+def test_a_running_line_in_the_bottom_band_is_a_footer() -> None:
+    """The bottom band is the other half of the margin: a footer."""
+    seen: set[str] = set()
+    chunks_for_page(
+        [item("Recommendation ITU-T P.863", y=780.0, size=10.0), item("body", y=200.0)],
+        page_number=1,
+        page_height=800.0,
+        seen_texts=seen,
+    )
+    second = chunks_for_page(
+        [item("Recommendation ITU-T P.863", y=780.0, size=10.0), item("body two", y=200.0)],
+        page_number=2,
+        page_height=800.0,
+        seen_texts=seen,
+    )
+    assert ChunkKind.FOOTER in {chunk.kind for chunk in second}
 
 
 def test_the_mapping_is_deterministic() -> None:

@@ -33,7 +33,11 @@ PDF and image paths must stay eligible on a host without LibreOffice.
 - **Item-level mapping is the default IR granularity for PDFs.** When
   `page.text_items` is present the adapter emits one chunk per logical unit
   (line → paragraph, font-derived heading level, running-header filter,
-  dot-leader TOC suppression). When items are absent (older lit version, a
+  dot-leader TOC suppression). A line repeated from an earlier page inside
+  the margin band leaves the body flow and is TYPED as the `HEADER` (top
+  band) or `FOOTER` (bottom band) chunk it is — it is not dropped (pc-aje):
+  the office and layout backends type their running header the same way, and
+  a header that vanishes is a gap in the document. When items are absent (older lit version, a
   format without items) the blob mapping is the fallback: one paragraph
   per page. The consumer's recorded 10-page ITU-T P.863 dump reproduces
   the prototype counts exactly (26 headings / 61 elements unfiltered;
