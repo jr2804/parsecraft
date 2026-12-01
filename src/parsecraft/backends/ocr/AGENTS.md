@@ -112,9 +112,10 @@ scanned pages and page images, which no native backend can read.
   a measurement first.** The effort dial with its weight-free text-layer-first
   tier belongs to the `mineru` family (see `../mineru/AGENTS.md`); this
   family's backends are single-model recognisers — a page in, text out — and
-  their `analyze()` already reports the page's native text, so the ROUTING
-  keeps a text page away from an OCR backend in the first place. A second
-  carrier of the same orchestration (an effort tier behind `ocr-surya`) would
+  their `analyze()` reports every page as needing OCR (`has_native_text=False`,
+  the planner's prior), so a page that HAS a text layer is served by a native
+  reader before an OCR backend is ever asked. A second carrier of the same
+  orchestration (an effort tier behind `ocr-surya`) would
   need three things this project does not have yet: (a) a benchmark that
   compares the tier's output with the model's on the same pages — the OCR
   family's own CER harness (`scripts/ocr_cer.py`, `mise run ocr-cer`) needs the

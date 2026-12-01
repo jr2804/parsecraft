@@ -28,8 +28,8 @@ heading and a paragraph (24 chars), and two real legacy spreadsheets land as
 one page each carrying a table (a four-row Chinese province table with a
 header row and three data rows; a two-table workbook) - read natively in Rust,
 no LibreOffice and no models. The library also registers pptx/xlsx/odt/ods/odp/
-rtf and image formats, but those stay deliberately undeclared until they are
-verified the same way - the same contract LiteParse follows.
+rtf and the image formats, but those stay deliberately undeclared until they
+are verified the same way - the same contract LiteParse follows.
 
 DOCX arrived here because a consumer's Word sources had only two candidates, both
 broken for them: pandoc converts Word but drops every table (0 tables in that same
