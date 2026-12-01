@@ -224,7 +224,9 @@ def format_is_last_resort(descriptor: BackendDescriptor, formats: Collection[str
     EVERY source format must be a last-resort claim: a backend that reads one
     format of a source natively and another only as a fallback is a normal
     candidate for that source — the fallback applies to the format, not to the
-    backend.
+    backend. With no source format known (an empty set) there is nothing to
+    scope the claim to, so the backend stays a normal candidate: the
+    historical behaviour.
     """
     if not formats:
         return False
