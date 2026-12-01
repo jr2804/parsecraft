@@ -168,6 +168,19 @@ load, the warning appears on stderr and the backend is recorded in
 - [ ] `convert()` honors every field in `ConversionRequest`
 - [ ] Failures are returned as `PassFailure`, never raised as strings
 
+## What a third-party backend cannot declare
+
+Some of the routing vocabulary belongs to the project, not to the backend:
+
+- **The preferred reader of a format.** `routing.rules.PREFERRED_BACKENDS_BY_FORMAT`
+  is the project's policy: a backend cannot declare itself the preferred
+  reader of a format, and it cannot claim a format as a last resort for
+  another backend's sake. A third-party backend is ranked like any other
+  candidate — by the tier, the deliverability and the name — and the caller's
+  `--backend` always reaches it.
+- **The intent a page gets.** The signal→intent table is code-owned; a
+  backend influences it only through the features it reports.
+
 ## Related pages
 
 - [Backends architecture](../architecture/backends.md)

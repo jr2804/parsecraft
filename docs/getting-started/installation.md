@@ -71,6 +71,10 @@ judge client, the OCR-need classifier, the fast `liteparse` parser,
 `openpyxl` for spreadsheets, and the `pypandoc` wrapper all ship in the core.
 Extras add the heavyweight or licence-isolated engines:
 
+- `parsecraft[word]` — the light office-native path: Word, spreadsheet and
+  deck (OOXML and the legacy binary forms) read in process, with no system
+  binary, no models and no GPU — the preferred reader for those formats while
+  it is installed.
 - `parsecraft[docling]` — layout-aware parsing (**needs an AVX2 CPU** — see
   [Requirements](#requirements)).
 - `parsecraft[pymupdf]` — PyMuPDF extraction for PDF and office documents
@@ -91,13 +95,15 @@ where the engine exists. Judge credentials come from the environment
 [Steer the auto-backend selector](../guides/auto-backend-selector.md) for the
 flags themselves.
 
-No base install converts an office document. Word (`.docx`) has three separate
-routes: `parsecraft[docling]` — headings, tables, and reading order,
-conversion-verified 2026-10-17 — `parsecraft[pymupdf]` (**AGPL**), or the
-`pandoc` binary above. The same split applies to `.pptx`; `.xlsx` needs no
-extra (`openpyxl` is core). Legacy Word 97-2003 binary (`.doc`) has one route:
-`parsecraft[docling]` reads it natively in Rust, with no LibreOffice and no
-model download.
+No base install converts an office document. Word (`.docx`) has four separate
+routes: `parsecraft[word]` — the light path, read in process with nothing but
+the extra — `parsecraft[docling]` (headings, tables, and reading order,
+conversion-verified 2026-10-17), `parsecraft[pymupdf]` (**AGPL**), or the
+`pandoc` binary above. The same split applies to `.pptx` and to the legacy
+binary `.ppt`; `.xlsx` needs no extra (`openpyxl` is core). Legacy Word
+97-2003 binary (`.doc`) is read natively by `parsecraft[word]` and by
+`parsecraft[docling]`, with no LibreOffice and no model download — the Word
+6/95 era included.
 
 ### Conditional-licence extras
 

@@ -308,7 +308,7 @@ its extraction:
 | Tier | Family | Members |
 | ---- | ------ | ------- |
 | 0 | native | native-text, native-markdown, native-html, native-pdf |
-| 1 | intelligent parser | liteparse, docling, pandoc, mineru (and any hybrid engine declared so) |
+| 1 | intelligent parser | liteparse, docling, word, pandoc, mineru (and any hybrid engine declared so) |
 | 2 | OCR / document-VLM | ocr-ovis, ocr-qianfan, ocr-tele, ocr-unlimited |
 
 It is a **quality ladder, not a binary**: tier 1 exists because "native vs OCR"
@@ -342,6 +342,46 @@ else is in the family at all. That distinction is easy to miss when reading
 fails loudly for a page the pinned backend cannot serve, while a preference never
 does.
 
+## A format may have a preferred reader
+
+Some formats have a reader that needs **nothing from the host**: no system
+binary, no model weights, no GPU. The office family has one — a Word document,
+a spreadsheet and a deck are read in process, in milliseconds. The other ways
+to read them cost something: LibreOffice has to be installed and the document
+rendered to PDF first, or a layout model has to be fetched.
+
+`routing.rules.PREFERRED_BACKENDS_BY_FORMAT` names that reader per format, and
+the deterministic judge applies it as the first component of its sort key:
+
+```python
+PREFERRED_BACKENDS_BY_FORMAT = {
+    "application/msword": "word",
+    "application/vnd.ms-excel": "word",
+    "application/vnd.ms-powerpoint": "word",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": "word",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "word",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "word",
+}
+```
+
+The rule is deliberately narrow:
+
+- **It is a ranking, not an eligibility.** The backend is dropped when its
+  extra is absent, exactly like any other extra-backed backend.
+- **The caller's choice wins.** `--backend docling` still gets you `docling`:
+  naming a backend is the caller choosing, not the judge ranking.
+- **It is scoped to the format.** A source that is several things at once has
+  no single preferred reader, and the rule does not apply.
+- **It applies to a NATIVE page only.** A page that needs OCR is served by the
+  harness that reads it — the OCR-lead guard would refuse any other order.
+- **It is a table of this project's policy**, like the intent table, not a
+  claim a backend makes about itself.
+
+The analyzer follows the same table (`pipeline.analysis.choose_analyzer`),
+because the analyzer's failure is fatal to the whole conversion: with two
+extra-backed claimers for a legacy Word file, name order alone could hand the
+document to an engine this host cannot run.
+
 ## Judge seam
 
 `RoutingJudge` is a `runtime_checkable Protocol`:
@@ -354,9 +394,11 @@ It receives only eligible candidates and returns backend names, best first. It
 may re-rank or drop, but not add. `DeterministicJudge` is the default and orders
 by:
 
-1. Preferred model for the intent (`OCR_TABLES` → `ocr-unlimited`,
+1. The source format's **preferred reader**, when the source has one (see
+   [below](#a-format-may-have-a-preferred-reader)).
+2. Preferred model for the intent (`OCR_TABLES` → `ocr-unlimited`,
    `OCR_VISION` → `ocr-ovis`).
-2. On the `NATIVE` intent, execution tier: the dependency-free native family
+3. On the `NATIVE` intent, execution tier: the dependency-free native family
    first, extra-backed parsers (`liteparse`, `docling`, …) after, OCR last —
    name order alone would hand plain text to a heavyweight engine that merely
    sorts earlier (ADR-0009). Dependency-free is a fact about **this host**
@@ -364,8 +406,8 @@ by:
    the host's installed extras ranks with the extra-backed parsers — demoted,
    never hidden (`pymupdf` without `parsecraft[pymupdf]` never leads while a
    deliverable parser exists).
-3. Lowest `estimated_vram_gb` (`None` last).
-4. Name, ascending.
+4. Lowest `estimated_vram_gb` (`None` last).
+5. Name, ascending.
 
 When `judge=None`, `plan_route` uses `DeterministicJudge`, so routing never
 requires a judge.

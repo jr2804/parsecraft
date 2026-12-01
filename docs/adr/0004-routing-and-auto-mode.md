@@ -428,3 +428,51 @@ fallback: `liteparse` reads them through LibreOffice, `docling` reads them
 natively, and `pandoc` — whose output for a DOCX is a projection — serves only
 where nothing else can, where the caller asks for it, and where the native
 readers failed.
+
+## Amendment (2026-12-01): a format may have a preferred reader
+
+The last-resort amendment above gave a format a *fallback*. This one gives it
+a *preferred reader*, and the two are opposites: the fallback never leads while
+another candidate can, the preferred reader leads as soon as it is there.
+
+**The problem.** Some formats have a reader that needs nothing from the host:
+the office family is read in process, in milliseconds, with no system binary,
+no model weights and no GPU. The alternatives cost something — LibreOffice has
+to be installed and the document rendered to PDF first, or a layout model has to
+be fetched — and on a headless container the cheap reader is often the only one
+there. Name order alone then decided which reader led, and name order is
+arbitrary: it put a heavy parser ahead of the light one, and it could hand a
+legacy Word file to a sibling engine that the host cannot run at all.
+
+**Mechanism.** `routing.rules.PREFERRED_BACKENDS_BY_FORMAT` names the preferred
+reader per MIME media type. `rules.preferred_backend_for` is the one reader.
+The deterministic judge applies it as the FIRST component of its sort key —
+ahead of the execution tier, because a dependency-free candidate that could
+only serve the document by rendering it elsewhere is not the format's native
+reader — and behind deliverability, so a backend that cannot produce the
+document on this host is demoted, never hidden. The analyzer follows the same
+table (`pipeline.analysis.choose_analyzer`), because the analyzer's failure is
+fatal to the whole conversion while a sibling claimer could have read it.
+
+**What it does not change.** Eligibility is untouched: the preferred reader is
+dropped like any other extra-backed backend when its extra is absent. The
+caller's explicit choice is untouched: `--backend X` puts X first, because
+naming a backend is the caller choosing, not the judge ranking. The scope is
+the format: a source that carries several formats has no single preferred
+reader, and the rule does not apply to it. The rule applies to a NATIVE page
+only — a page that needs OCR is served by the harness that reads it, and the
+OCR-lead guard would refuse any other order.
+
+**Boundary.** The rule is the DETERMINISTIC judge's, like the last-resort
+claim: an injected judge carries its own ranking policy, and the provider
+judges are not told the source's media types at all, so they cannot rank by
+format. The planner never re-ranks a judge's verdict to enforce it.
+
+**Ownership.** The table is a rule of this project, like the intent table — not
+a claim a backend makes about itself. A backend cannot declare itself the
+preferred reader of a format; the project says which reader a format has.
+
+**Consequence.** The office formats have a preferred reader that needs nothing
+from the host (`word`), a declared fallback for the host that has nothing
+(`pandoc`), and the two heavier readers that remain available and reachable by
+name (`liteparse` with LibreOffice, `docling` with its layout models).

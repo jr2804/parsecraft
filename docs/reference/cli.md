@@ -169,9 +169,11 @@ ingestion. No guaranteed-fidelity claim is made for sniffed input.
 
 That map is what the CLI *accepts*, not what a given install can *convert*: every
 media type must be claimed by at least one registered backend, and the office
-family is reached only through `docling`, `pymupdf`, `pandoc`, or `openpyxl`.
+family is reached through `word`, `docling`, `pymupdf`, `pandoc`, or `openpyxl`.
 A host with none of them installed reports no eligible backend and exits `1`.
-For Word specifically, `--backend docling file.docx` is the layout-, table-, and
+For Word specifically, `parsecraft[word]` is the light path — read in process,
+with no system binary and no models, and the preferred reader while it is
+installed; `--backend docling file.docx` is the layout-, table-, and
 reading-order-aware path (DOCX conversion-verified 2026-10-17); `pandoc` (host
 binary) and `pymupdf` (AGPL extra) are the other two.
 

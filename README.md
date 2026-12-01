@@ -33,9 +33,14 @@ is a projection of that same IR, never parsed back into state.
 
 Plain text, Markdown, and HTML convert on the base install. PDF, images, and the
 office family — DOCX, PPTX, XLSX, ODT, RTF, EPUB — route through backends that
-must be present, and a `.docx` needs `parsecraft[docling]` (the layout-, table-,
-and reading-order-aware Word path), `parsecraft[pymupdf]` (AGPL), or a pandoc
-binary on the host. No base install converts an office document.
+must be present. The office family has a **light, host-free** route:
+`parsecraft[word]` reads Word, spreadsheet and deck — the OOXML forms and the
+legacy binary ones (`.doc`, `.xls`, `.ppt`) — in process, with no system
+binary, no models and no GPU, and it is the preferred reader for those
+formats while it is installed. The heavier routes stay available:
+`parsecraft[docling]` (the layout-, table-, and reading-order-aware Word
+path), `parsecraft[pymupdf]` (AGPL), or a pandoc binary on the host. No base
+install converts an office document.
 
 Per-backend formats, licences, and platform limits: the
 [backend catalog](https://jr2804.github.io/parsecraft/reference/backends/).

@@ -187,6 +187,14 @@ beyond it — no design or code exists for either.
   "the candidates ahead of it failed" is served at all.
   `RoutingPlan.primary` is the most-chosen backend across pages, tie-broken
   by name.
+- **A format's preferred reader leads it.** A format whose native reader
+  needs nothing from the host — the office family, read in process by the
+  `word` backend — names that reader in
+  `routing.rules.PREFERRED_BACKENDS_BY_FORMAT`, and the deterministic judge
+  applies it as the first component of its sort key: ahead of the execution
+  tier, behind deliverability. It is a ranking, not a lock: the extra still
+  gates the backend, and `--backend X` still gets you X. The analyzer follows
+  the same table, because the analyzer's failure is fatal to the conversion.
 - **Code-owned eligibility.** Installed extras, VRAM budget, format coverage,
   `allow_ocr`, offline, language, and the intent family are filtered before any
   judge runs; a judge only re-ranks and can never widen the set — an
