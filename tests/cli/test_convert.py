@@ -166,6 +166,7 @@ class _StubFactory:
         fail_on_page: int | None = None,
         seen: list[float | None] | None = None,
         assets: list[ExtractedAsset] | None = None,
+        seen_options: list[dict[str, object]] | None = None,
     ) -> None:
         self.descriptor = descriptor
         self._content = content
@@ -175,8 +176,12 @@ class _StubFactory:
         self._fail_on_page = fail_on_page
         self._seen = seen
         self._assets = list(assets or [])
+        #: The constructor options this backend was built with.
+        self._seen_options = seen_options
 
     def __call__(self, config: BackendConfig) -> DocumentBackend:
+        if self._seen_options is not None:
+            self._seen_options.append(dict(config.options))
         if self._fail:
             raise BackendError("stub factory failed")
         return _StubBackend(
@@ -574,6 +579,59 @@ def test_convert_assets_dir_write_failure_is_a_typed_error(tmp_path: Path, regis
     result = runner.invoke(app, ["convert", str(_source_file(tmp_path)), "--assets-dir", str(tmp_path / "assets")])
     assert result.exit_code == 1
     assert "cannot write the assets" in _text(result)
+
+
+def test_assets_mode_none_switches_the_figure_surface_off(tmp_path: Path, registry: BackendRegistry) -> None:
+    """One spelling, every backend: the document comes back without pictures."""
+    seen_options: list[dict[str, object]] = []
+    _register(
+        registry,
+        _descriptor("native-text", ("text/plain",), accepted_options=("extract_images",)),
+        content="converted paragraph",
+        assets=[_inline_asset("a1")],
+        seen_options=seen_options,
+    )
+    target = tmp_path / "ir.json"
+    result = runner.invoke(app, ["convert", str(_source_file(tmp_path)), "--assets-mode", "none", "--json", "-o", str(target)])
+    assert result.exit_code == 0
+    # The backend was told, in the SHARED vocabulary every figure surface accepts.
+    assert any(options.get("extract_images") is False for options in seen_options)
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    page = payload["pages"][0]
+    assert page["assets"] == []
+    # The figure chunk went with its asset — a dangling asset_id is worse.
+    assert [block for block in page["blocks"] if block["kind"] == "figure"] == []
+    assert [diagnostic["code"] for diagnostic in page["diagnostics"]] == ["images-not-extracted"]
+
+
+def test_assets_mode_none_reaches_a_backend_that_does_not_declare_the_knob(tmp_path: Path, registry: BackendRegistry) -> None:
+    """The IR-level drop is the safety net under the shared knob."""
+    _register(
+        registry,
+        _descriptor("native-text", ("text/plain",)),
+        content="converted paragraph",
+        assets=[_inline_asset("a1")],
+    )
+    target = tmp_path / "ir.json"
+    result = runner.invoke(app, ["convert", str(_source_file(tmp_path)), "--assets-mode", "none", "--json", "-o", str(target)])
+    assert result.exit_code == 0
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    assert payload["pages"][0]["assets"] == []
+
+
+def test_assets_mode_files_without_a_directory_is_a_usage_error(tmp_path: Path, registry: BackendRegistry) -> None:
+    """The mode says WHAT, the directory says WHERE - one without the other fails."""
+    _register(registry, _descriptor("native-text", ("text/plain",)))
+    result = runner.invoke(app, ["convert", str(_source_file(tmp_path)), "--assets-mode", "files"])
+    assert result.exit_code == 2
+    assert "--assets-mode files requires --assets-dir" in _text(result)
+
+
+def test_an_unknown_assets_mode_is_a_usage_error(tmp_path: Path, registry: BackendRegistry) -> None:
+    """The closed set is enforced by the CLI, not by a silent fallback."""
+    _register(registry, _descriptor("native-text", ("text/plain",)))
+    result = runner.invoke(app, ["convert", str(_source_file(tmp_path)), "--assets-mode", "sideways"])
+    assert result.exit_code == 2
 
 
 def test_convert_no_auto_requires_backend(tmp_path: Path, registry: BackendRegistry) -> None:
@@ -1594,6 +1652,7 @@ def _register(
     fail_on_page: int | None = None,
     seen: list[float | None] | None = None,
     assets: list[ExtractedAsset] | None = None,
+    seen_options: list[dict[str, object]] | None = None,
 ) -> None:
     registry.register(
         descriptor.name,
@@ -1606,6 +1665,7 @@ def _register(
             fail_on_page=fail_on_page,
             seen=seen,
             assets=assets,
+            seen_options=seen_options,
         ),
     )
 

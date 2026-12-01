@@ -20,6 +20,7 @@ import importlib
 from typing import Protocol, runtime_checkable
 
 from parsecraft.backends.errors import BackendError, DependencyUnavailableError
+from parsecraft.backends.options import EXTRACT_IMAGES_OPTION
 from parsecraft.backends.protocol import (
     GPU_OPTIONAL,
     AssetFilePin,
@@ -46,7 +47,11 @@ MINERU_FORMATS: tuple[str, ...] = ("application/pdf",)
 #: (pc-23b); the adapter reads the same names.
 EFFORT_OPTION = "effort"
 IMAGE_ANALYSIS_OPTION = "image_analysis"
-MINERU_OPTION_KEYS: tuple[str, ...] = (EFFORT_OPTION, IMAGE_ANALYSIS_OPTION)
+#: ``EXTRACT_IMAGES_OPTION`` is the SHARED figure-surface knob: the same name
+#: every backend with a figure surface accepts. It is ours to read, not the
+#: engine's - the adapter drops the picture assets and the pages that held
+#: them say so.
+MINERU_OPTION_KEYS: tuple[str, ...] = (EFFORT_OPTION, IMAGE_ANALYSIS_OPTION, EXTRACT_IMAGES_OPTION)
 
 _EXTRA = "mineru"
 _IMPL_MODULE = "parsecraft.backends.mineru._impl"

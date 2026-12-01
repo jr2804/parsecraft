@@ -61,7 +61,7 @@ from parsecraft.backends.ocr._common import (
     require_transformers,
     tokenizer_load_kwargs,
 )
-from parsecraft.backends.options import coerce_option_value
+from parsecraft.backends.options import IMAGES_NOT_EXTRACTED_CODE, coerce_option_value, extract_images_enabled
 from parsecraft.backends.protocol import (
     AnalysisResult,
     BackendConfig,
@@ -76,6 +76,8 @@ from parsecraft.ir.models import (
     AssetKind,
     BBox,
     ChunkKind,
+    Diagnostic,
+    DiagnosticLevel,
     ExtractedAsset,
     FailureCode,
     PageRange,
@@ -267,6 +269,9 @@ class MineruBackend:
         self._config = config
         self._effort = _effort(config)
         self._image_analysis = _image_analysis(config)
+        #: The shared figure-surface knob: OFF means the picture assets are
+        #: not produced at all, and the pages that held pictures say so.
+        self._extract_images = extract_images_enabled(config.options)
         # FLASH stays weight-free until a weak-text page forces the VLM;
         # every other effort loads (and fails fast) here.
         self._engine: _Engine | None = None if self._effort is MineruEffort.FLASH else _load_engine(config)
@@ -361,8 +366,24 @@ class MineruBackend:
             return page, sum(len(chunk.content) for chunk in chunks)
         png = _raster(payload, number)
         page_image = Image.open(BytesIO(png)).convert("RGB")
-        chunks, assets = self._vlm_page(page_image, number, width, height, request)
-        page = PageResult(page_number=number, width=width, height=height, blocks=chunks, assets=assets)
+        chunks, assets, skipped = self._vlm_page(page_image, number, width, height, request)
+        diagnostics = []
+        if skipped:
+            diagnostics.append(
+                Diagnostic(
+                    level=DiagnosticLevel.WARNING,
+                    code=IMAGES_NOT_EXTRACTED_CODE,
+                    message=f"{skipped} image(s) were not extracted: the caller switched image extraction off",
+                )
+            )
+        page = PageResult(
+            page_number=number,
+            width=width,
+            height=height,
+            blocks=chunks,
+            assets=assets,
+            diagnostics=diagnostics,
+        )
         return page, sum(len(chunk.content) for chunk in chunks)
 
     def _vlm_page(
@@ -372,8 +393,12 @@ class MineruBackend:
         width_pts: float,
         height_pts: float,
         request: ConversionRequest,
-    ) -> tuple[list[StructuredChunk], list[ExtractedAsset]]:
-        """The two-step protocol on one rendered page."""
+    ) -> tuple[list[StructuredChunk], list[ExtractedAsset], int]:
+        """The two-step protocol on one rendered page.
+
+        The third value is the number of pictures the caller's switch kept
+        out - the page says so rather than looking empty (pc-a14).
+        """
         engine = self._require_engine()
         budget = request.max_context_tokens or EFFORT_BUDGETS[self._effort]
         layout_input = page_image.resize(_LAYOUT_SIZE, Image.Resampling.BICUBIC)
@@ -387,7 +412,20 @@ class MineruBackend:
         prompts = [RECOGNITION_PROMPTS.get(block.type, DEFAULT_RECOGNITION_PROMPT) for block in extracted]
         outputs = engine.generate(images, prompts, budget) if images else []
         contents = {id(block): output for block, output in zip(extracted, outputs, strict=True)}
-        return _blocks_to_chunks(blocks, contents, figure_crops, number, width_pts, height_pts, self._image_analysis)
+        skipped = 0
+        if not self._extract_images:
+            skipped = sum(1 for block in blocks if block.type in _IMAGE_ANALYSIS_TYPES and id(block) in figure_crops)
+        chunks, assets = _blocks_to_chunks(
+            blocks,
+            contents,
+            figure_crops,
+            number,
+            width_pts,
+            height_pts,
+            self._image_analysis,
+            extract_images=self._extract_images,
+        )
+        return chunks, assets, skipped
 
     def _require_engine(self) -> _Engine:
         """FLASH defers the weights until a page actually needs them."""
@@ -478,8 +516,14 @@ def _blocks_to_chunks(
     width_pts: float,
     height_pts: float,
     image_analysis: bool,
+    extract_images: bool = True,
 ) -> tuple[list[StructuredChunk], list[ExtractedAsset]]:
-    """Map layout blocks (with recognized content) to IR chunks and assets."""
+    """Map layout blocks (with recognized content) to IR chunks and assets.
+
+    ``extract_images`` is the shared figure-surface knob: OFF means the
+    picture crops are not turned into assets, and the pages that held them
+    say so (pc-a14).
+    """
     chunks: list[StructuredChunk] = []
     assets: list[ExtractedAsset] = []
     text_tail: StructuredChunk | None = None
@@ -501,7 +545,7 @@ def _blocks_to_chunks(
             rows=mapped.rows,
             metadata={"backend": MINERU_NAME, **mapped.metadata},
         )
-        if block.type in _IMAGE_ANALYSIS_TYPES and id(block) in figure_crops:
+        if extract_images and block.type in _IMAGE_ANALYSIS_TYPES and id(block) in figure_crops:
             asset = _image_asset(figure_crops[id(block)], bbox, number, len(assets))
             assets.append(asset)
             chunk.metadata["asset_id"] = asset.id

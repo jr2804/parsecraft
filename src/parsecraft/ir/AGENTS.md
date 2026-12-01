@@ -14,9 +14,10 @@ from them.
   trace/failure records). `SCHEMA_VERSION` lives here.
 - `markdown.py` — deterministic projection (`to_markdown`,
   `render_page`, `render_block`).
-- `assets.py` — materializing the IR's assets as files
-  (`materialize_assets`, `is_inline`): the seam that turns an inlined
-  `data:` payload into a file on disk.
+- `assets.py` — the asset surface: materializing the IR's assets as files
+  (`materialize_assets`, `is_inline`), dropping them (`drop_assets`), and the
+  closed delivery set (`AssetMode`: `inline` / `files` / `none`). It also owns
+  the `images-not-extracted` diagnostic code, which the backends re-export.
 - `__init__.py` — curated re-exports (keep `__all__` sorted, `RUF022`).
 
 ## Local Contracts
@@ -60,6 +61,13 @@ from them.
   returns a NEW document whose assets point at the files; the projection
   then renders from that document like any other. The projection never
   touches the filesystem, so it stays deterministic and dependency-free.
+- **Dropping the assets takes their FIGURES with them.** `drop_assets`
+  removes the assets AND the figure chunks that named them (a figure chunk
+  whose `asset_id` points at nothing would DANGLE, which is worse than no
+  figure), and the pages that held pictures carry the
+  `images-not-extracted` warning. It is the SAFETY NET under the shared
+  `extract_images` knob: a backend that honours it never produces the
+  assets, and one that does not still cannot leak them into the result.
 
 ## Verification
 

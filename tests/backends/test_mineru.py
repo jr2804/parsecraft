@@ -901,6 +901,31 @@ def test_image_analysis_without_caption_drops_the_figure(
     assert result.pages[0].blocks == []
 
 
+def test_the_shared_figure_surface_knob_keeps_the_pictures_out(
+    backend_factory: Callable[..., tuple[ModuleType, DocumentBackend, _FakeEngine]],
+) -> None:
+    """``extract_images=false`` — the shared name — drops the figure surface.
+
+    The page says so (the images-not-extracted warning): a document whose
+    pictures are dropped without saying so reads complete and is not.
+    """
+    response = "<|class_start|>natural_image<|class_end|><|caption_start|>A photo<|caption_end|>"
+    _, backend, _ = backend_factory(
+        responses=[_tag("image", 10, 10, 90, 90), response],
+        options={"image_analysis": "true", "extract_images": "false"},
+    )
+    result = backend.convert(_request())
+    page = result.pages[0]
+    assert page.assets == []
+    # The chunk stays: it carries the RECOGNIZED CAPTION, which is text. The
+    # picture is what is missing, and the page says so.
+    assert [block.kind.value for block in page.blocks] == ["figure"]
+    assert page.blocks[0].content == "A photo"
+    assert "asset_id" not in page.blocks[0].metadata
+    assert [diagnostic.code for diagnostic in page.diagnostics] == ["images-not-extracted"]
+    assert "1 image(s) were not extracted" in page.diagnostics[0].message
+
+
 @pytest.fixture
 def backend_factory(
     impl_loader: Callable[[], ModuleType],

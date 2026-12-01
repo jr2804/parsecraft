@@ -18,7 +18,7 @@ from parsecraft.ir import (
     materialize_assets,
     to_markdown,
 )
-from parsecraft.ir.assets import is_inline
+from parsecraft.ir.assets import AssetMode, drop_assets, is_inline
 
 _PAYLOAD = b"\x89PNG pixels"
 _SHA = hashlib.sha256(_PAYLOAD).hexdigest()
@@ -123,6 +123,34 @@ def test_the_projection_links_a_figure_whose_asset_is_a_file(tmp_path: Path) -> 
     assert f"![]({tmp_path / 'a1.png'})" in markdown
 
 
+def test_dropping_the_assets_takes_their_figures_with_them(tmp_path: Path) -> None:
+    """A figure chunk whose asset is gone would DANGLE - it goes too."""
+    document = _document(
+        _asset("a1", "image/png", _data_uri(_PAYLOAD)),
+        blocks=[_figure("a1"), _paragraph("b1", "after the figure")],
+    )
+    result = drop_assets(document)
+    page = result.pages[0]
+    assert page.assets == []
+    assert [block.content for block in page.blocks] == ["after the figure"]
+    # The page says why the picture is missing.
+    assert [diagnostic.code for diagnostic in page.diagnostics] == ["images-not-extracted"]
+    assert "1 image(s) were not extracted" in page.diagnostics[0].message
+
+
+def test_dropping_the_assets_leaves_a_page_without_any_untouched(tmp_path: Path) -> None:
+    """A page that never had an asset is not given a warning."""
+    document = _document(blocks=[_paragraph("b1", "just text")])
+    result = drop_assets(document)
+    assert result.pages[0].diagnostics == []
+    assert [block.content for block in result.pages[0].blocks] == ["just text"]
+
+
+def test_the_asset_modes_are_the_three_delivery_shapes() -> None:
+    """The closed set a caller thinks in: inline, files, none."""
+    assert [mode.value for mode in AssetMode] == ["inline", "files", "none"]
+
+
 def _data_uri(payload: bytes) -> str:
     return "data:image/png;base64," + base64.b64encode(payload).decode("ascii")
 
@@ -134,6 +162,16 @@ def _asset(asset_id: str, media_type: str, uri: str) -> ExtractedAsset:
         media_type=media_type,
         uri=uri,
         sha256=_SHA,
+    )
+
+
+def _paragraph(block_id: str, content: str) -> StructuredChunk:
+    return StructuredChunk(
+        id=block_id,
+        kind=ChunkKind.PARAGRAPH,
+        content=content,
+        page_number=1,
+        reading_order=1,
     )
 
 

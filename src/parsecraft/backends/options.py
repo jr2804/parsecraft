@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from parsecraft.backends.errors import BackendError
+from parsecraft.ir import assets as _ir_assets
 
 #: Tokens accepted as booleans, in the spellings operators actually type.
 _TRUE_TOKENS = frozenset({"true", "yes", "on"})
@@ -36,11 +37,23 @@ RESERVED_OPTION_KEYS: frozenset[str] = frozenset({"offline"})
 EXTRACT_IMAGES_OPTION: str = "extract_images"
 
 #: Diagnostic code a backend emits when the document's images were NOT
-#: extracted — the caller switched extraction off, or the engine produced no
-#: payload for an image the output still references. One code for every
-#: backend, so a consumer can recognise the shape without knowing which
-#: adapter produced it (pc-a14).
-IMAGES_NOT_EXTRACTED_CODE: str = "images-not-extracted"
+#: extracted. The IR owns the definition (it describes the asset surface,
+#: and the IR-level drop emits it too); it is re-exported here because this
+#: is where the backends have always read it from (pc-a14).
+IMAGES_NOT_EXTRACTED_CODE: str = _ir_assets.IMAGES_NOT_EXTRACTED_CODE
+
+
+def extract_images_enabled(options: Mapping[str, str | int | float | bool]) -> bool:
+    """Whether the caller wants the document's images extracted.
+
+    ON by default: a document whose images are dropped without saying so
+    reads complete and is not (pc-a14). This is the ONE reader of the shared
+    ``extract_images`` key, so every backend that has a figure surface reads
+    it the same way — the key is the project's shared vocabulary, not one
+    backend's private spelling.
+    """
+    raw = options.get(EXTRACT_IMAGES_OPTION, True)
+    return bool(coerce_option_value(raw))
 
 
 def coerce_option_value(value: str | int | float | bool) -> str | int | float | bool:

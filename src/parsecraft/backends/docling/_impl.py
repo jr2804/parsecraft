@@ -51,7 +51,13 @@ from docling_rs import ConversionResult, DocumentConverter, DocumentStream  # ty
 from parsecraft import paths
 from parsecraft.backends.docling.docling import DESCRIPTOR, DOCLING_BACKEND_VERSION, DOCLING_OPTION_KEYS
 from parsecraft.backends.errors import BackendError
-from parsecraft.backends.options import coerce_option_value, unknown_option_message
+from parsecraft.backends.options import (
+    EXTRACT_IMAGES_OPTION,
+    IMAGES_NOT_EXTRACTED_CODE,
+    coerce_option_value,
+    extract_images_enabled,
+    unknown_option_message,
+)
 from parsecraft.backends.protocol import (
     AnalysisResult,
     BackendConfig,
@@ -108,6 +114,12 @@ _PDF_MEDIA_TYPE = "application/pdf"
 #: keyword argument 'offline'`` (verified). ``offline`` is a request fact
 #: smuggled through an untyped map; here it is accepted and dropped.
 _INJECTED_OPTION_KEYS: frozenset[str] = frozenset({"offline"})
+
+#: The options the ADAPTER reads itself and never forwards to the engine's
+#: constructor. ``extract_images`` is the shared figure-surface knob: the
+#: engine has no such keyword, and the adapter decides whether the picture
+#: assets exist at all.
+_BACKEND_ONLY_OPTION_KEYS: frozenset[str] = frozenset({EXTRACT_IMAGES_OPTION})
 
 #: Text types this backend declines at ``convert()``: under the Python engine
 #: both reach the marko table matcher, which spins without timeout on
@@ -219,6 +231,9 @@ class DoclingBackend:
     def __init__(self, config: BackendConfig) -> None:
         self._config = config
         self._options = converter_options(config.options)
+        #: The shared figure-surface knob: OFF means the picture assets are
+        #: not produced at all, and the pages that held pictures say so.
+        self._extract_images = extract_images_enabled(config.options)
 
     def convert(self, request: ConversionRequest) -> BackendResult:
         """Bound-checked conversion into typed IR (never raises)."""
@@ -260,7 +275,15 @@ class DoclingBackend:
         if request.timeout_s is not None and monotonic() - started > request.timeout_s:
             return _result(reference, [], [_failure(request, started, FailureCode.TIMEOUT, "conversion exceeded timeout_s")], started)
         page_heights = _pdf_page_heights(data, request.page_range) if request.source.media_type == _PDF_MEDIA_TYPE else {}
-        pages, failure = _select(request, result.document, started, page_heights=page_heights, ocr=ocr, ocr_disabled=ocr_disabled)
+        pages, failure = _select(
+            request,
+            result.document,
+            started,
+            page_heights=page_heights,
+            ocr=ocr,
+            ocr_disabled=ocr_disabled,
+            extract_images=self._extract_images,
+        )
         failures = [] if failure is None else [failure]
         return _result(reference, pages, failures, started)
 
@@ -317,7 +340,12 @@ def converter_options(options: dict[str, str | int | float | bool]) -> dict[str,
             # direct-factory path and the registry path read the same.
             msg = unknown_option_message("docling", key, tuple(DOCLING_OPTION_KEYS))
             raise BackendError(msg)
-        resolved[key] = _typed_option(key, raw, expected)
+        typed = _typed_option(key, raw, expected)
+        if key in _BACKEND_ONLY_OPTION_KEYS:
+            # Validated, then kept: the adapter reads it, the engine never
+            # sees it (the engine has no such constructor keyword).
+            continue
+        resolved[key] = typed
     return resolved
 
 
@@ -514,6 +542,7 @@ def _select(
     page_heights: dict[int, float],
     ocr: _OcrAvailability = _OCR_AVAILABLE,
     ocr_disabled: bool = False,
+    extract_images: bool = True,
 ) -> tuple[list[PageResult], PassFailure | None]:
     """Map docling items to typed chunks and figure assets per page.
 
@@ -526,14 +555,22 @@ def _select(
     """
     blocks: dict[int, list[StructuredChunk]] = {}
     assets: dict[int, list[ExtractedAsset]] = {}
+    #: The pictures the caller's switch kept out, per page — the pages that
+    #: say so instead of looking empty.
+    skipped: dict[int, int] = {}
     used_chars = 0
     for item, _level in document.iterate_items():
         if request.cancellation is not None and request.cancellation():
-            return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled), _failure(
+            return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled, skipped), _failure(
                 request, started, FailureCode.CANCELLED, "cancelled between items"
             )
         page_number = item.prov[0].page_no if item.prov else 1
         if isinstance(item, PictureItem):
+            if not extract_images:
+                # The caller switched the figure surface off: the picture is
+                # not extracted, and the page says so (pc-a14).
+                skipped[page_number] = skipped.get(page_number, 0) + 1
+                continue
             mapped = _picture_item(
                 item,
                 document,
@@ -547,7 +584,7 @@ def _select(
                 if request.page_range is not None and not (request.page_range.start <= page_number <= request.page_range.end):
                     continue
                 if request.max_output_chars is not None and used_chars + len(chunk.content) > request.max_output_chars:
-                    return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled), _failure(
+                    return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled, skipped), _failure(
                         request, started, FailureCode.BUDGET_EXCEEDED, "max_output_chars budget reached"
                     )
                 used_chars += len(chunk.content)
@@ -561,7 +598,7 @@ def _select(
         if request.page_range is not None and not (request.page_range.start <= page_number <= request.page_range.end):
             continue
         if request.max_output_chars is not None and used_chars + len(content) > request.max_output_chars:
-            return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled), _failure(
+            return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled, skipped), _failure(
                 request, started, FailureCode.BUDGET_EXCEEDED, "max_output_chars budget reached"
             )
         used_chars += len(content)
@@ -577,7 +614,7 @@ def _select(
                 metadata=metadata,
             )
         )
-    return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled), None
+    return _filled_pages(blocks, assets, request.page_range, ocr, ocr_disabled, skipped), None
 
 
 def _picture_item(
@@ -712,6 +749,7 @@ def _filled_pages(
     page_range: PageRange | None,
     ocr: _OcrAvailability = _OCR_AVAILABLE,
     ocr_disabled: bool = False,
+    skipped: dict[int, int] | None = None,
 ) -> list[PageResult]:
     """Every requested page, empty when docling produced no chunks for it.
 
@@ -741,7 +779,13 @@ def _filled_pages(
             page_number=number,
             blocks=blocks.get(number, []),
             assets=assets.get(number, []),
-            diagnostics=_page_diagnostics(number, blocks, ocr=ocr, ocr_disabled=ocr_disabled),
+            diagnostics=_page_diagnostics(
+                number,
+                blocks,
+                ocr=ocr,
+                ocr_disabled=ocr_disabled,
+                skipped=(skipped or {}).get(number, 0),
+            ),
         )
         for number in numbers
     ]
@@ -753,8 +797,14 @@ def _page_diagnostics(
     *,
     ocr: _OcrAvailability,
     ocr_disabled: bool,
+    skipped: int = 0,
 ) -> list[Diagnostic]:
     """The typed warnings a page that came back empty deserves, if any."""
+    if skipped:
+        # The page lost its pictures to the caller's switch. That is the
+        # reason it looks empty, so that is what it says — the OCR
+        # diagnostics below would blame the wrong thing.
+        return [_images_not_extracted_diagnostic(skipped)]
     if blocks.get(number):
         return []
     if ocr_disabled:
@@ -764,6 +814,15 @@ def _page_diagnostics(
     if ocr.state is _OcrState.UNKNOWN:
         return [_ocr_status_unknown_diagnostic(ocr.status)]
     return []
+
+
+def _images_not_extracted_diagnostic(count: int) -> Diagnostic:
+    """The typed per-page warning for the pictures the caller's switch kept out."""
+    return Diagnostic(
+        level=DiagnosticLevel.WARNING,
+        code=IMAGES_NOT_EXTRACTED_CODE,
+        message=f"{count} image(s) were not extracted: the caller switched image extraction off",
+    )
 
 
 def _ocr_disabled_diagnostic() -> Diagnostic:

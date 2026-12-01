@@ -9,6 +9,7 @@ from typing import Annotated
 import typer
 
 from parsecraft.backends import coerce_option_value, default_registry
+from parsecraft.backends.options import EXTRACT_IMAGES_OPTION
 from parsecraft.backends.protocol import GPU_NOT_NEEDED, GPU_REQUIRED, BackendCapabilities
 from parsecraft.cache import ConversionCache
 from parsecraft.cli import args, config, verbosity
@@ -20,6 +21,7 @@ from parsecraft.cli.convert import (
     _USAGE_EXIT_CODE,
     ConvertError,
     convert_source,
+    figure_surface_off,
     render,
     warn_empty_output_notes,
     warn_excluded_backend_notes,
@@ -28,7 +30,7 @@ from parsecraft.cli.convert import (
 )
 from parsecraft.cli.errors import CliError
 from parsecraft.config import ConfigCheckReport, ConfigError
-from parsecraft.ir.assets import is_inline, materialize_assets
+from parsecraft.ir.assets import AssetMode, drop_assets, is_inline, materialize_assets
 from parsecraft.ir.models import DocumentResult
 from parsecraft.routing import RoutingPreference
 
@@ -198,6 +200,16 @@ def convert(
         Path | None,
         typer.Option("--output", "-o", dir_okay=False, help="Write the result to PATH (UTF-8) instead of stdout; the directory must already exist"),
     ] = None,
+    assets_mode: Annotated[
+        AssetMode,
+        typer.Option(
+            "--assets-mode",
+            help=(
+                "How the document's assets are delivered: 'inline' keeps the payload in the result, "
+                "'files' writes it to files (needs --assets-dir), 'none' switches the figure surface off"
+            ),
+        ),
+    ] = AssetMode.INLINE,
     assets_dir: Annotated[
         Path | None,
         typer.Option(
@@ -205,7 +217,7 @@ def convert(
             help=(
                 "Write the document's assets (figures) as files under DIR instead of inlining them; "
                 "each document gets its own subdirectory, and the links in the output resolve against "
-                "the current directory"
+                "the current directory. Implies '--assets-mode files'"
             ),
         ),
     ] = None,
@@ -224,6 +236,12 @@ def convert(
     if timeout_s is not None and timeout_s <= 0:
         typer.echo("error: --timeout-s must be positive", err=True)
         raise typer.Exit(code=2)
+    # --assets-dir says WHERE the files go, so it says WHICH mode: the
+    # directory only means something in the 'files' mode.
+    mode = AssetMode.FILES if assets_dir is not None else assets_mode
+    if mode is AssetMode.FILES and assets_dir is None:
+        typer.echo("error: --assets-mode files requires --assets-dir DIR", err=True)
+        raise typer.Exit(code=2)
     options: dict[str, dict[str, str | int | float | bool]] = {}
     for raw in backend_option or []:
         key, separator, value = raw.partition("=")
@@ -233,6 +251,12 @@ def convert(
         # One coercion for every adapter (pipeline.options): an option value is
         # text from the shell, and adapters validate real types.
         options.setdefault(backend or "", {})[key] = coerce_option_value(value)
+    if mode is AssetMode.NONE:
+        # The figure surface is OFF, for every backend that honours the
+        # shared knob. The caller's own --backend-option wins over this (it
+        # is the more specific statement).
+        for name in figure_surface_off():
+            options.setdefault(name, {}).setdefault(EXTRACT_IMAGES_OPTION, False)
     if output is not None and not output.parent.is_dir():
         # Fail fast as a usage error: never spend minutes converting into a path that cannot be written.
         typer.echo(f"error: output directory does not exist: {output.parent} (create it first)", err=True)
@@ -270,9 +294,16 @@ def convert(
     warn_empty_output_notes(document)
     warn_excluded_backend_notes(document)
     warn_requested_backend_notes(document)
-    if assets_dir is not None:
+    if mode is AssetMode.NONE:
+        # The safety net under the shared knob: a backend that does not
+        # honour `extract_images` still cannot leak its pictures into the
+        # result, and the figure chunks that linked them go with them.
+        document = drop_assets(document)
+    elif assets_dir is not None:
         # The figures as FILES: one directory per source document, so two
-        # documents never write over each other's assets.
+        # documents never write over each other's assets. The mode is FILES
+        # whenever a directory is given (the usage error above rejects the
+        # other way round).
         target = assets_dir / source.stem
         try:
             document = materialize_assets(document, target)

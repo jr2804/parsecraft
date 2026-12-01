@@ -22,10 +22,18 @@ from __future__ import annotations
 
 import base64
 import binascii
+from enum import StrEnum
 from pathlib import Path
 from urllib.parse import unquote_to_bytes
 
-from parsecraft.ir.models import DocumentResult, ExtractedAsset, PageResult
+from parsecraft.ir.models import (
+    ChunkKind,
+    Diagnostic,
+    DiagnosticLevel,
+    DocumentResult,
+    ExtractedAsset,
+    PageResult,
+)
 
 #: File extension per media type — the written asset's name.
 _EXTENSIONS: dict[str, str] = {
@@ -47,11 +55,36 @@ _EXTENSIONS: dict[str, str] = {
 #: The extension of an asset whose media type the table does not know.
 _DEFAULT_EXTENSION = ".bin"
 
+#: Diagnostic code a backend emits when the document's images were NOT
+#: extracted - the caller switched extraction off, or the engine produced no
+#: payload for an image the output still references. One code for every
+#: backend AND for the IR-level drop, so a consumer can recognise the shape
+#: without knowing which adapter produced it (pc-a14). It lives HERE, with
+#: the asset surface it describes: the backends re-export it from
+#: ``backends.options``, which is where they have always read it.
+IMAGES_NOT_EXTRACTED_CODE: str = "images-not-extracted"
+
 #: The prefix of an inline payload.
 _DATA_URI = "data:"
 
 #: The marker that says the inline payload is base64.
 _BASE64_MARKER = ";base64,"
+
+
+class AssetMode(StrEnum):
+    """How a document's assets are delivered.
+
+    The closed set of the asset surface, at the level a caller thinks in:
+    the payload rides along in the result, the payload is a file on disk, or
+    the document has no assets at all.
+    """
+
+    #: The payload rides along in the result (a ``data:`` URI).
+    INLINE = "inline"
+    #: The payload is written to a file, and the asset points at it.
+    FILES = "files"
+    #: There are no assets: the figure surface is switched off.
+    NONE = "none"
 
 
 def materialize_assets(result: DocumentResult, directory: Path) -> DocumentResult:
@@ -114,6 +147,41 @@ def _inline_payload(uri: str) -> bytes | None:
 def is_inline(uri: str) -> bool:
     """Whether the URI carries its payload inline (a ``data:`` URI)."""
     return uri.startswith(_DATA_URI)
+
+
+def drop_assets(result: DocumentResult) -> DocumentResult:
+    """Drop the document's assets — and the figure chunks that link to them.
+
+    The caller asked for no pictures. The assets go, and the FIGURE chunks
+    that named them go with them: a figure chunk whose ``asset_id`` points at
+    nothing would DANGLE, which is worse than no figure at all. The pages
+    that held pictures say so with the usual ``images-not-extracted``
+    warning — a document whose images are dropped without saying so reads
+    complete and is not (pc-a14).
+
+    This is the SAFETY NET under the shared ``extract_images`` knob: a
+    backend that honours it never produces the assets, and one that does not
+    still cannot leak them into the result.
+    """
+    pages = [_page_without_assets(page) for page in result.pages]
+    return result.model_copy(update={"pages": pages})
+
+
+def _page_without_assets(page: PageResult) -> PageResult:
+    """One page without its assets, and without the figures that linked them."""
+    if not page.assets:
+        return page
+    dropped = {asset.id for asset in page.assets}
+    blocks = [block for block in page.blocks if not (block.kind is ChunkKind.FIGURE and block.metadata.get("asset_id") in dropped)]
+    diagnostics = [
+        *page.diagnostics,
+        Diagnostic(
+            level=DiagnosticLevel.WARNING,
+            code=IMAGES_NOT_EXTRACTED_CODE,
+            message=f"{len(dropped)} image(s) were not extracted: the caller switched image extraction off",
+        ),
+    ]
+    return page.model_copy(update={"blocks": blocks, "assets": [], "diagnostics": diagnostics})
 
 
 def _file_name(asset: ExtractedAsset, taken: set[str]) -> str:

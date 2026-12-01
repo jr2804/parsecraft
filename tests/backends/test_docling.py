@@ -839,6 +839,35 @@ def test_convert_emits_figure_assets_and_chunks_like_mineru(docling_stub: _State
     assert figure.reading_order == 1
 
 
+def test_the_shared_figure_surface_knob_keeps_the_pictures_out(docling_stub: _State) -> None:
+    """``extract_images=false`` — the shared name — drops the figure surface.
+
+    The page says so (the images-not-extracted warning): a document whose
+    pictures are dropped without saying so reads complete and is not.
+    """
+    docling_stub.pdf_pages = [""]
+    docling_stub.items = [
+        _TextItem("before", page_no=1),
+        _PictureItem(page_no=1, image=_ImageRef(_PNG_DATA_URI), bbox=_BoundingBox(left=10.0, top=133.03, right=60.0, bottom=77.34)),
+    ]
+    backend = _impl().create(BackendConfig(name="docling", options={"extract_images": False}))
+    result = _convert(backend)
+    (page,) = result.pages
+    assert page.assets == []
+    assert [c.kind for c in page.blocks] == [ChunkKind.PARAGRAPH]
+    assert [d.code for d in page.diagnostics] == ["images-not-extracted"]
+    assert "1 image(s) were not extracted" in page.diagnostics[0].message
+
+
+def test_the_shared_figure_surface_knob_is_not_forwarded_to_the_engine(docling_stub: _State) -> None:
+    """The engine has no such constructor keyword: the adapter keeps it."""
+    docling_stub.pdf_pages = [""]
+    docling_stub.items = [_TextItem("hello", page_no=1)]
+    backend = _impl().create(BackendConfig(name="docling", options={"extract_images": False}))
+    _convert(backend)
+    assert all("extract_images" not in converter.options for converter in docling_stub.converters)
+
+
 def test_figure_bbox_flips_the_bottomleft_provenance_frame(docling_stub: _State) -> None:
     """Docling provenance is y-up (t > b); the IR frame is raster y-down."""
     docling_stub.pdf_pages = [""]  # one blank PDF page: heights for the y-flip

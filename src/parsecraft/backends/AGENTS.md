@@ -90,6 +90,20 @@ registration + Python entry points) without editing this package.
   backend declares (pinned by `tests/backends/test_backend_options.py`).
   The pipeline's `offline` key is injected into every backend's map, so it is
   accepted everywhere and is not a caller option.
+- **A shared option name is a SHARED CONTRACT, not a coincidence.** A concept
+  several backends implement has ONE name, owned by `backends.options`:
+  `extract_images` (the figure surface) is the spelling every backend with a
+  figure surface accepts — `word`, `liteparse`, `pandoc`, `docling` and
+  `mineru` — whatever the engine behind it calls its own switch. The backend
+  reads it through `options.extract_images_enabled`, the one reader. A
+  backend whose own surface differs (`docling`'s crops, `mineru`'s recognized
+  figures) still answers the shared question, and the engine's own keyword
+  never leaks into the caller-facing surface: the adapter keeps
+  `extract_images` for itself.
+  The CLI's `--assets-mode none` is the document-level spelling of the same
+  switch: it turns the figure surface off for every backend that honours the
+  knob AND drops the assets at the IR level, so a backend that does not
+  implement the knob still cannot leak its pictures.
 - `ConversionRequest` carries all bounds (page range, timeout, cancellation,
   output/context budgets) — backends must honor them or return a typed
   `PassFailure`.

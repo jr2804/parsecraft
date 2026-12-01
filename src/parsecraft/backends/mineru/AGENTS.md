@@ -32,6 +32,12 @@ typed IR chunks.
   lift it closed unmerged) is dropped — the extra now resolves jointly with
   every other extra AND with downstream model stacks (rule 10), including
   clean-room `uv tool` installs that cannot carry repository overrides.
+- **The figure surface answers the SHARED knob:** `extract_images` is the
+  project's name for "produce the picture assets" — the same key `word`,
+  `liteparse`, `pandoc` and `docling` accept. OFF means the recognized
+  figure crops do not become `ExtractedAsset`s, and the page says so with
+  the `images-not-extracted` warning. The FIGURE chunk stays: it carries the
+  RECOGNIZED CAPTION, which is text, and only the picture is missing.
 - **Protocol ported, not vendored:** the two-step layout/recognition protocol
   is reimplemented from `mineru-vl-utils` (Apache-2.0, attribution in the
   module docstrings). Layout runs on a 1036×1036 raster with `<|box_start|>`/

@@ -27,6 +27,7 @@ from parsecraft.backends.errors import (
     UnsupportedDependencyVersionError,
 )
 from parsecraft.backends.options import (
+    EXTRACT_IMAGES_OPTION,
     RESERVED_OPTION_KEYS,
     reserved_option_message,
     unknown_option_message,
@@ -562,6 +563,23 @@ def build_constraints(
         backend_options=backend_options,
         only_backend=only_backend,
     )
+
+
+def figure_surface_off() -> dict[str, dict[str, bool]]:
+    """The figure surface switched off, for every backend that honours it.
+
+    The shared knob (``extract_images``) is the project's vocabulary: a
+    backend with a figure surface accepts it, whatever the engine behind it
+    calls its own switch. A backend that declares NO option surface
+    (``accepted_options is None``) is left alone — it might not know the
+    key, and the IR-level drop is the safety net for it.
+    """
+    off: dict[str, dict[str, bool]] = {}
+    for descriptor in default_registry.list_backends():
+        accepted = descriptor.capabilities.accepted_options
+        if accepted is not None and EXTRACT_IMAGES_OPTION in accepted:
+            off[descriptor.name] = {EXTRACT_IMAGES_OPTION: False}
+    return off
 
 
 def render(document: DocumentResult, *, as_json: bool) -> str:

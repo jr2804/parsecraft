@@ -192,6 +192,13 @@ opt-in live tier: `pytest tests/backends/test_docling_live.py
 asset + linked chunk) and a text-only page (no figure surface), skipping
 gracefully without the model cache.
 
+The figure surface answers the SHARED knob: `extract_images` is the
+project's name for "produce the picture assets" — the same key `word`,
+`liteparse`, `pandoc` and `mineru` accept. OFF means the cropped pictures do
+not become `ExtractedAsset`s, and the page says so with the
+`images-not-extracted` warning. The key is the adapter's, not the engine's:
+`docling_rs`'s converter has no such keyword, so the adapter consumes it.
+
 On-demand measurement (never part of `mise test`/CI, resumable):
 `mise run bench-docling` / `scripts/bench_docling.py`; results live in
 `docs/benchmarks/` (`benchmark-docling-vs-native.json`).

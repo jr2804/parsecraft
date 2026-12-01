@@ -94,6 +94,11 @@ DOCLING_OPTION_KEYS: dict[str, type] = {
     "do_formula_enrichment": bool,
     "images_scale": float,
     "ocr_lang": str,
+    # The SHARED figure-surface knob: the same name every backend with a
+    # figure surface accepts (``backends.options.EXTRACT_IMAGES_OPTION``).
+    # It is ours to read, not the engine's - the adapter drops the picture
+    # assets and says so.
+    "extract_images": bool,
 }
 
 _EXTRA = "docling"
