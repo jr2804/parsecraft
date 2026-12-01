@@ -42,6 +42,7 @@ import importlib
 from typing import Protocol, runtime_checkable
 
 from parsecraft.backends.errors import BackendError, DependencyUnavailableError, UnsupportedHostError
+from parsecraft.backends.options import EXTRACT_IMAGES_OPTION
 from parsecraft.backends.protocol import (
     BackendCapabilities,
     BackendConfig,
@@ -77,7 +78,7 @@ WORD_FORMATS: tuple[str, ...] = (
 #: not (pc-a14). A caller who switches it off gets the page's
 #: ``images-not-extracted`` WARNING diagnostic — the images the engine
 #: counted but did not deliver are named, never dropped silently.
-WORD_OPTION_KEYS: tuple[str, ...] = ("extract_images",)
+WORD_OPTION_KEYS: tuple[str, ...] = (EXTRACT_IMAGES_OPTION,)
 
 _IMPL_MODULE = "parsecraft.backends.word._impl"
 

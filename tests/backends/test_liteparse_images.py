@@ -219,6 +219,21 @@ def test_switching_extraction_off_says_so() -> None:
     assert page.diagnostics[0].level is DiagnosticLevel.WARNING
 
 
+def test_the_shared_knob_alone_decides_the_figure_surface() -> None:
+    """The engine's own keys cannot bring the images back (pc-0xl).
+
+    ``image_mode`` is the engine's Markdown presentation and
+    ``extract_vector_graphics`` its vector shapes — neither of them is the
+    extraction. With the shared knob off there are no images, whatever the
+    engine's own keys say.
+    """
+    backend = _real_backend({"extract_images": "false", "image_mode": "markdown", "extract_vector_graphics": "true"})
+    page = backend.convert(ConversionRequest(source=_FIGURE_SOURCE)).pages[0]
+    assert page.assets == []
+    assert [block for block in page.blocks if block.kind is ChunkKind.FIGURE] == []
+    assert [diagnostic.code for diagnostic in page.diagnostics] == ["images-not-extracted"]
+
+
 def test_a_page_without_images_says_nothing() -> None:
     """Extraction off on a page that HAS no images: nothing to report."""
     backend = _real_backend({"extract_images": "false"})

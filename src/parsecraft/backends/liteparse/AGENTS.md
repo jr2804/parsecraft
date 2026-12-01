@@ -18,6 +18,14 @@ PDF and image paths must stay eligible on a host without LibreOffice.
   `extract_blocks`, `extract_images`, `image_mode`, `keep_headers_footers`,
   `preserve_small_text` (forwarded to the LiteParse constructor; everything
   else is not ours to expose).
+  **One of them is the project's vocabulary and the rest are the engine's**
+  (pc-0xl): `extract_images` is the shared figure-surface knob every backend
+  with a figure surface accepts, and it is the ONLY switch that decides
+  whether the images exist. The other six answer different questions —
+  `image_mode` controls the Markdown presentation of the images (the engine
+  states it is independent of the extraction), `extract_vector_graphics`
+  exposes the vector shapes and the merged rules the TABLE reconstruction
+  reads — so a caller cannot contradict the shared knob.
 - **The office formats need LibreOffice, and only they.** The engine is
   declared per format (`capabilities.format_engines`), so routing drops this
   backend for an office document on a host without LibreOffice and keeps it

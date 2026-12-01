@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from parsecraft.backends.errors import BackendError
+from parsecraft.backends.options import EXTRACT_IMAGES_OPTION
 from parsecraft.backends.protocol import (
     BackendCapabilities,
     BackendConfig,
@@ -77,8 +78,21 @@ LITEPARSE_FORMAT_ENGINES: dict[str, str] = {
 #: LiteParse constructor keywords a caller may set through ``BackendConfig.options``
 #: (``--backend-option extract_vector_graphics=true`` and friends). Only these are
 #: forwarded: the rest of the constructor surface is not ours to expose.
-#: ``extract_images`` is the one that changes the OUTPUT: it switches on the
-#: figure surface (pc-usi) — ON by default, because a document whose images are
+#:
+#: ONE key of this table is the PROJECT's vocabulary and the rest are the
+#: ENGINE's: ``extract_images`` is the shared figure-surface knob every backend
+#: with a figure surface accepts (``backends.options.EXTRACT_IMAGES_OPTION``),
+#: and it is the only switch that decides whether the images exist. The other
+#: six are the engine's own constructor keys, forwarded verbatim, and they
+#: answer different questions: ``image_mode`` controls the Markdown
+#: presentation of the images (the engine states it is independent of the
+#: extraction), ``extract_vector_graphics`` exposes the vector shapes and the
+#: merged rules the TABLE reconstruction reads, and the rest shape the
+#: engine's own parsing. So a caller cannot contradict the shared knob: with
+#: ``extract_images=false`` there are no images, whatever the engine's own
+#: keys say (pc-0xl).
+#:
+#: The shared knob is ON by default, because a document whose images are
 #: dropped without saying so reads complete and is not (pc-a14). A caller turns
 #: it off explicitly, and the adapter then says the images are missing.
 #: The table lives HERE, in the light module, because it is also the
@@ -88,7 +102,7 @@ LITEPARSE_OPTION_KEYS: tuple[str, ...] = (
     "extract_text_metadata",
     "extract_vector_graphics",
     "extract_blocks",
-    "extract_images",
+    EXTRACT_IMAGES_OPTION,
     "image_mode",
     "keep_headers_footers",
     "preserve_small_text",

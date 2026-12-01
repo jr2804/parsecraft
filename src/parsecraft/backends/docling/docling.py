@@ -49,6 +49,7 @@ from typing import Protocol, runtime_checkable
 
 from parsecraft.backends.docling.host import ensure_engine_importable
 from parsecraft.backends.errors import BackendError, DependencyUnavailableError
+from parsecraft.backends.options import EXTRACT_IMAGES_OPTION
 from parsecraft.backends.protocol import (
     BackendCapabilities,
     BackendConfig,
@@ -98,7 +99,7 @@ DOCLING_OPTION_KEYS: dict[str, type] = {
     # figure surface accepts (``backends.options.EXTRACT_IMAGES_OPTION``).
     # It is ours to read, not the engine's - the adapter drops the picture
     # assets and says so.
-    "extract_images": bool,
+    EXTRACT_IMAGES_OPTION: bool,
 }
 
 _EXTRA = "docling"

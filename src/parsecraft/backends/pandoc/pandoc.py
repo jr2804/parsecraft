@@ -39,6 +39,7 @@ import importlib
 from typing import Protocol, runtime_checkable
 
 from parsecraft.backends.errors import BackendError
+from parsecraft.backends.options import EXTRACT_IMAGES_OPTION
 from parsecraft.backends.protocol import (
     BackendCapabilities,
     BackendConfig,
@@ -80,7 +81,7 @@ _IMPL_MODULE = "parsecraft.backends.pandoc._impl"
 #: adapter reads the same names. ``extract_images`` is ON by default: pandoc
 #: names every image it meets in the output, so a conversion that did not
 #: produce the payload would point at files that do not exist (pc-5ps).
-PANDOC_OPTION_KEYS: tuple[str, ...] = ("extract_images",)
+PANDOC_OPTION_KEYS: tuple[str, ...] = (EXTRACT_IMAGES_OPTION,)
 
 CAPABILITIES = BackendCapabilities(
     supported_formats=list(PANDOC_FORMATS),
