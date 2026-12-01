@@ -12,12 +12,13 @@ Design notes:
   between pages and a failing page becomes a typed ``BACKEND_ERROR`` record
   for that page's range instead of aborting the document. A single page's
   parse is one blocking call — the deadline cannot interrupt it mid-parse.
-- **Figure surface (pc-usi).** The engine returns the document's images on the
-  parse result, not on the page, so they are read per page and mapped onto the
-  IR's figure surface (``_images``): one ``ExtractedAsset`` plus one
-  ``FIGURE`` chunk linked by ``asset_id`` — the shape ``docling`` and
-  ``mineru`` emit. It is off unless the caller sets ``extract_images``, so an
-  existing conversion is byte-identical to before.
+- **Figure surface (pc-usi, pc-a14).** The engine returns the document's
+  images on the parse result, not on the page, so they are read per page and
+  mapped onto the IR's figure surface (``_images``): one ``ExtractedAsset``
+  plus one ``FIGURE`` chunk linked by ``asset_id`` — the shape ``docling`` and
+  ``mineru`` emit. It is ON by default: a document whose images are dropped
+  without saying so reads complete and is not. A caller who switches it off
+  gets a page that says so (``images-not-extracted``), never a silent gap.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from parsecraft.backends.liteparse._tables import (
     detect_table_regions,
 )
 from parsecraft.backends.liteparse.liteparse import DESCRIPTOR, LITEPARSE_BACKEND_VERSION, LITEPARSE_OPTION_KEYS
-from parsecraft.backends.options import coerce_option_value
+from parsecraft.backends.options import EXTRACT_IMAGES_OPTION, IMAGES_NOT_EXTRACTED_CODE, coerce_option_value
 from parsecraft.backends.protocol import (
     AnalysisResult,
     BackendConfig,
@@ -54,6 +55,8 @@ from parsecraft.backends.protocol import (
 from parsecraft.backends.source import path_from_file_uri
 from parsecraft.ir.models import (
     ChunkKind,
+    Diagnostic,
+    DiagnosticLevel,
     ExtractedAsset,
     FailureCode,
     PageRange,
@@ -100,6 +103,11 @@ class LiteparseBackend:
         self._option_kwargs: dict[str, str | int | float | bool] = {
             key: _coerce_option(config.options[key]) for key in LITEPARSE_OPTION_KEYS if key in config.options
         }
+        # Image extraction is ON (pc-a14): a document whose images are dropped
+        # without saying so reads complete and is not. The engine's own default
+        # is off, so the option is forwarded explicitly — and a caller who
+        # switches it off is answered with a warning, not with silence.
+        self._option_kwargs.setdefault(EXTRACT_IMAGES_OPTION, True)
         #: Texts emitted on earlier pages of this document, for running-header
         #: detection (a header repeats verbatim; markdown rendering strips them,
         #: the item list does not). One convert() call threads it across pages.
@@ -115,7 +123,7 @@ class LiteparseBackend:
             return _result(reference, [], failures, started)
         data = source_bytes(request.source)
         try:
-            page_count = len(_parser().is_complex(data))
+            stats = _parser().is_complex(data)
         except Exception as exc:
             failures.append(
                 _failure(
@@ -127,6 +135,7 @@ class LiteparseBackend:
                 )
             )
             return _result(reference, [], failures, started)
+        page_count = len(stats)
         window = _resolve_window(request.page_range, page_count)
         if window is None:
             failures.append(
@@ -207,7 +216,7 @@ class LiteparseBackend:
                     )
                 )
                 break
-            kept.append(PageResult(page_number=number, blocks=blocks, assets=assets))
+            kept.append(PageResult(page_number=number, blocks=blocks, assets=assets, diagnostics=_image_diagnostics(stats, number, self._extracts_images())))
         return _result(reference, kept, failures, started)
 
     @staticmethod
@@ -240,8 +249,8 @@ class LiteparseBackend:
         return bool(self._option_kwargs.get("extract_vector_graphics"))
 
     def _extracts_images(self) -> bool:
-        """Whether the caller asked the engine for the document's images."""
-        return bool(self._option_kwargs.get("extract_images"))
+        """Whether the document's images are extracted (ON unless the caller opts out)."""
+        return bool(self._option_kwargs.get(EXTRACT_IMAGES_OPTION))
 
     def _make_parser(self, **overrides: str | int | float | bool) -> LiteParse:
         """A parser carrying the caller's format options plus this call's overrides."""
@@ -293,6 +302,29 @@ def _page_images(result: object, page_number: int) -> list[ImageLike]:
     """
     raw = cast(list[ImageLike], getattr(result, "images", None) or [])
     return [image for image in raw if getattr(image, "page", None) == page_number]
+
+
+def _image_diagnostics(stats: list[object], page_number: int, extracts_images: bool) -> list[Diagnostic]:
+    """The page's record of images that were NOT extracted (pc-a14).
+
+    The count comes from the inspection pass the conversion already runs, so
+    the fact needs no extra work: the engine counted the page's image blocks
+    whether or not it was asked for their payloads. When the payloads were
+    requested, there is nothing to report.
+    """
+    if extracts_images:
+        return []
+    entry = next((item for item in stats if getattr(item, "page_number", None) == page_number), None)
+    count = int(getattr(entry, "image_block_count", 0) or 0)
+    if count <= 0:
+        return []
+    return [
+        Diagnostic(
+            level=DiagnosticLevel.WARNING,
+            code=IMAGES_NOT_EXTRACTED_CODE,
+            message=f"{count} image(s) on this page were not extracted: image extraction was switched off",
+        )
+    ]
 
 
 def _page_surface(

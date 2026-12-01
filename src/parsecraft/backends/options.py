@@ -30,6 +30,18 @@ _FALSE_TOKENS = frozenset({"false", "no", "off"})
 #: the CLI says so instead of letting a value that never has an effect through.
 RESERVED_OPTION_KEYS: frozenset[str] = frozenset({"offline"})
 
+#: The backend option that switches image extraction on. It is ON by default
+#: wherever a backend can do it: a document whose images are dropped without
+#: saying so is a document that reads complete and is not (pc-a14).
+EXTRACT_IMAGES_OPTION: str = "extract_images"
+
+#: Diagnostic code a backend emits when the document's images were NOT
+#: extracted — the caller switched extraction off, or the engine produced no
+#: payload for an image the output still references. One code for every
+#: backend, so a consumer can recognise the shape without knowing which
+#: adapter produced it (pc-a14).
+IMAGES_NOT_EXTRACTED_CODE: str = "images-not-extracted"
+
 
 def coerce_option_value(value: str | int | float | bool) -> str | int | float | bool:
     """Turn an option's text into the type it obviously means.

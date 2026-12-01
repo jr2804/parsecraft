@@ -28,8 +28,8 @@ from parsecraft.backends.liteparse._images import (
     media_type,
 )
 from parsecraft.backends.protocol import BackendConfig, ConversionRequest, DocumentBackend, SourceDocument
-from parsecraft.ir.models import AssetKind, ChunkKind
-from tests.fixtures.documents import figure_pdf
+from parsecraft.ir.models import AssetKind, ChunkKind, DiagnosticLevel
+from tests.fixtures.documents import figure_pdf, minimal_pdf
 
 _FIGURE_BYTES = figure_pdf()
 _FIGURE_SOURCE = SourceDocument(uri="file:///figure.pdf", content=_FIGURE_BYTES)
@@ -196,13 +196,35 @@ def test_the_figure_lands_between_the_text_above_and_below_it() -> None:
     assert [block.reading_order for block in page.blocks] == [0, 1, 2]
 
 
-def test_without_the_option_the_output_is_unchanged() -> None:
-    """``extract_images`` defaults to off: no asset, no figure, same blocks."""
+def test_extraction_is_on_by_default() -> None:
+    """``extract_images`` defaults to ON: the document's images are carried."""
     backend = _real_backend()
+    page = backend.convert(ConversionRequest(source=_FIGURE_SOURCE)).pages[0]
+    assert len(page.assets) == 1
+    assert page.assets[0].kind is AssetKind.IMAGE
+    figures = [block for block in page.blocks if block.kind is ChunkKind.FIGURE]
+    assert len(figures) == 1
+    assert figures[0].metadata["asset_id"] == page.assets[0].id
+
+
+def test_switching_extraction_off_says_so() -> None:
+    """Extraction off: no asset, no figure, same blocks — and a warning (pc-a14)."""
+    backend = _real_backend({"extract_images": "false"})
     page = backend.convert(ConversionRequest(source=_FIGURE_SOURCE)).pages[0]
     assert page.assets == []
     assert [block.kind for block in page.blocks] == [ChunkKind.PARAGRAPH, ChunkKind.PARAGRAPH]
     assert [block.content for block in page.blocks] == ["Figure fixture Second body line.", "Caption below the figure."]
+    # The document says its images are missing — it is never a silent gap.
+    assert [diagnostic.code for diagnostic in page.diagnostics] == ["images-not-extracted"]
+    assert page.diagnostics[0].level is DiagnosticLevel.WARNING
+
+
+def test_a_page_without_images_says_nothing() -> None:
+    """Extraction off on a page that HAS no images: nothing to report."""
+    backend = _real_backend({"extract_images": "false"})
+    source = SourceDocument(uri="file:///text.pdf", content=minimal_pdf([["Plain text page."]]))
+    page = backend.convert(ConversionRequest(source=source)).pages[0]
+    assert page.diagnostics == []
 
 
 # ── The seam: a real parse of a real PDF ────────────────────────────────────────
