@@ -95,3 +95,30 @@ loop, mapping, bounds — heavy imports are stub modules in `sys.modules`) and
 Live smoke (never CI): `uv run --isolated --extra mineru parsecraft convert
 FIXTURE` in a throwaway environment — dependencies route through `uv add`
 only (root rule).
+
+**The activation is DECLARED and the DECLARATION is verified; the
+conversion is not (pc-3td).** Measured 2026-12-01 on this host:
+`PARSECRAFT_MINERU=1` makes the probe report the `mineru` extra installed
+(the declaration is honoured verbatim, ADR-0010), and without it the extra
+is absent — so the activation's DETECTION half is proven. The CONVERSION
+half is a recorded deferral, not a claim: it needs the ~2.3 GiB checkpoint
+and a GPU, and this host has neither (torch is not installed, and the
+project's standing constraint is that PyTorch/CUDA are not installed for a
+measurement). The commands to run it elsewhere, in order:
+
+```console
+uv sync --extra mineru                       # torch, transformers, torchvision
+export PARSECRAFT_MINERU=1
+parsecraft models list                        # the pinned checkpoint, with its hashes
+parsecraft convert TEXT_PDF.pdf --backend mineru --backend-option effort=flash
+                                            # weight-free: the checkpoint is not fetched
+parsecraft convert SCANNED.pdf --backend mineru
+                                            # the weights load; TABLE/paragraph chunks
+PARSECRAFT_OFFLINE=1 parsecraft convert SCANNED.pdf --backend mineru
+                                            # must fail typed, weights absent
+```
+
+Until those run, the row's "text PDFs run weight-free" is a fact about the
+CODE (the flash effort defers the weights until a page needs them), not a
+measurement — and the availability matrix says `unverified` where it
+counts.
