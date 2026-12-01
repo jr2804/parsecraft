@@ -34,6 +34,14 @@ a `DocumentResult` with `TraceEntry` records — no silent drops.
   `analyze_source` takes an optional keyword-only `classifier`; a seam
   `ClassifierError` falls back to the unmodified analysis (ADR-0004 A3).
   `plan_route` is unchanged.
+- **The analyzer must be able to run.** `choose_analyzer` takes the host's
+  engines next to its installed extras and only picks a claimer that can
+  analyze THIS format on THIS host: a claimer that needs a system binary for
+  the format (or a format-scoped engine like LibreOffice) is skipped while a
+  sibling can do the job. An analyzer that cannot run fails the whole
+  conversion with "the X binary is not available" while another claimer
+  could have read the document. The historical behaviour (no host facts
+  given) is unchanged.
 - Unknown suffixes and extensionless files use `sniff_text_plain` before the
   CLI routes them as `text/plain`; `MEDIA_TYPES` remains the suffix map.
   The bounded BOM/binaryornot check is heuristic, not a security gate: it can

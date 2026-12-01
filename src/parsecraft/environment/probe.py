@@ -19,6 +19,7 @@ from subprocess import TimeoutExpired, run
 
 from parsecraft.assets.manager import AssetManager
 from parsecraft.assets.models import AssetPin
+from parsecraft.backends.liteparse.liteparse import LIBREOFFICE_ENGINE, find_libreoffice_cmd
 from parsecraft.backends.ocr._models import TESSERACT_ENGINE, TESSERACT_ENV
 from parsecraft.backends.ocr.tesseract import find_tesseract_cmd
 from parsecraft.backends.protocol import BackendDescriptor, ModelAssetDescriptor
@@ -81,7 +82,10 @@ ENGINE_DECLARATIONS: dict[str, str] = {TESSERACT_ENGINE: TESSERACT_ENV}
 #: install as absent and silently exclude the backend on exactly the hosts
 #: ADR-0008 targets. Absent entry = the generic PATH rule in
 #: :func:`_engine_available`.
-ENGINE_DISCOVERY: dict[str, Callable[[], str | None]] = {TESSERACT_ENGINE: find_tesseract_cmd}
+ENGINE_DISCOVERY: dict[str, Callable[[], str | None]] = {
+    TESSERACT_ENGINE: find_tesseract_cmd,
+    LIBREOFFICE_ENGINE: find_libreoffice_cmd,
+}
 
 _OFFLINE_ENV = "PARSECRAFT_OFFLINE"
 _OFFLINE_TRUE_VALUES = frozenset({"1", "true", "yes"})
@@ -126,6 +130,10 @@ def probe_environment() -> EnvironmentInfo:
     # on the host's GPU presence rather than the installed torch build.
     cuda_note = cuda_runtime_note()
     required_engines = {d.capabilities.required_engine for d in descriptors if d.capabilities.required_engine is not None}
+    # A format-scoped engine is required too: the backend needs it for SOME of
+    # the formats it claims, so the host has to have it before that backend can
+    # answer those sources.
+    required_engines |= {engine for d in descriptors for engine in d.capabilities.format_engines.values()}
     required_assets = [d.capabilities.model_asset for d in descriptors if d.capabilities.model_asset is not None]
     engines = _detect_engines(required_engines)
     return EnvironmentInfo(

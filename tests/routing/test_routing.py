@@ -46,6 +46,7 @@ from parsecraft.routing.rules import (
     exclusion,
     extract_hints,
     extraction_tier,
+    format_engine,
     in_intent_family,
     is_actionable,
     is_hard_eligible,
@@ -1676,24 +1677,6 @@ def test_a_native_backend_still_leads_without_a_name() -> None:
     assert plan.pages[0].chosen == "native-pdf"
 
 
-def make_analysis(signals: list[PageSignal], page_count: int, codes: tuple[str, ...] = ()) -> AnalysisResult:
-    diagnostics = [Diagnostic(level=DiagnosticLevel.INFO, code=code, message=f"synthetic hint {code}") for code in codes]
-    return AnalysisResult(source_hash="0" * 64, page_count=page_count, signals=signals, diagnostics=diagnostics)
-
-
-def make_signal(
-    page: int = 1, *, text_chars: int = 500, native: bool = True, blank: bool = False, replacement: float | None = None, images: int = 0
-) -> PageSignal:
-    return PageSignal(
-        page_number=page,
-        has_native_text=native,
-        text_chars=text_chars,
-        image_count=images,
-        blank=blank,
-        replacement_char_ratio=replacement,
-    )
-
-
 def native_only_family() -> list[Any]:
     """A NATIVE page's family: one native candidate and two OCR candidates."""
     return [
@@ -1729,6 +1712,136 @@ def test_lead_tier_cap_is_none_unless_the_named_backend_is_in_the_family() -> No
     assert _lead_tier_cap(full_constraints(formats=ALL_FORMATS, preferred_backend="absent"), family) is None
 
 
+# ── the format-scoped engine gate (pc-ndc: the office formats) ───────────────
+
+
+def test_a_format_scoped_engine_is_refused_when_it_is_absent() -> None:
+    """A backend that needs a system binary for ONE format is refused for it.
+
+    The backend-level engine covers every format it claims; the format-scoped
+    map narrows that: the same library reads a PDF in-process and needs
+    LibreOffice for a DOCX, so it stays eligible for the PDF and is dropped
+    for the DOCX on a host without LibreOffice.
+    """
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptor = make_desc("liteparse", (office, "application/pdf"), format_engines={office: "libreoffice"})
+
+    without = full_constraints(formats={office}, engines=set())
+    reason = exclusion(descriptor, without)
+    assert reason is not None
+    assert reason.reason is EligibilityReason.ENGINE_MISSING
+    assert "libreoffice" in reason.detail
+
+    # The PDF path needs no engine: the same backend stays eligible there.
+    pdf = full_constraints(formats={"application/pdf"}, engines=set())
+    assert exclusion(descriptor, pdf) is None
+
+    with_engine = full_constraints(formats={office}, engines={"libreoffice"})
+    assert exclusion(descriptor, with_engine) is None
+
+
+def test_a_missing_format_scoped_engine_is_actionable() -> None:
+    """The engine is the one fact that would admit the backend: say so."""
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptor = make_desc("liteparse", (office,), format_engines={office: "libreoffice"})
+    constraints = full_constraints(formats={office}, engines=set())
+    assert is_actionable(descriptor, constraints, EligibilityReason.ENGINE_MISSING) is True
+
+
+def test_format_engine_reads_the_widest_need() -> None:
+    """The backend-level engine covers every format; the map only narrows it."""
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    both = make_desc("pandoc", (office,), required_engine="pandoc", format_engines={office: "libreoffice"})
+    assert format_engine(both, {office}) == "pandoc"
+    per_format = make_desc("liteparse", (office, "application/pdf"), format_engines={office: "libreoffice"})
+    assert format_engine(per_format, {office}) == "libreoffice"
+    assert format_engine(per_format, {"application/pdf"}) is None
+    assert format_engine(per_format, set()) is None
+    assert format_engine(per_format, None) is None
+
+
+def test_an_engine_gated_backend_sorts_behind_the_in_process_readers() -> None:
+    """A converter that needs a system binary for this source is a last resort.
+
+    The same library reads a PDF in-process and needs LibreOffice for a DOCX:
+    the format-scoped rule demotes it for the DOCX and leaves it alone for the
+    PDF, so the in-process reader leads and the converter is the fallback.
+    """
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("docling", (office,), group="docling"),
+        make_desc("liteparse", (office,), format_engines={office: "libreoffice"}),
+        make_desc("pandoc", (office,), required_engine="pandoc"),
+    ]
+    constraints = full_constraints(formats={office}, engines={"pandoc", "libreoffice"}, installed_extras={"docling"})
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "docling"
+    assert plan.pages[0].candidates == ["docling", "liteparse", "pandoc"]
+
+    # The same backend keeps its place for a format it reads in-process.
+    pdf_descriptors = [
+        make_desc("native-pdf", ("application/pdf",)),
+        make_desc("liteparse", ("application/pdf",), format_engines={office: "libreoffice"}),
+    ]
+    pdf_plan = plan_route(
+        make_analysis([make_signal(1)], 1),
+        pdf_descriptors,
+        full_constraints(formats={"application/pdf"}, engines=set()),
+    )
+    assert pdf_plan.pages[0].chosen == "liteparse"
+
+
+def test_a_named_backend_keeps_its_place_among_the_engine_gated_ones() -> None:
+    """Naming a backend is a choice, not a ranking fact."""
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("docling", (office,), group="docling"),
+        make_desc("pandoc", (office,), required_engine="pandoc"),
+    ]
+    constraints = full_constraints(
+        formats={office},
+        engines={"pandoc"},
+        installed_extras={"docling"},
+        preferred_backend="pandoc",
+    )
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "pandoc"
+
+
+def test_the_no_eligible_message_names_the_remedy() -> None:
+    """The verdict alone sent the operator nowhere; the remedy is the fact."""
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("liteparse", (office,), format_engines={office: "libreoffice"}),
+        make_desc("docling", (office,), group="docling"),
+    ]
+    constraints = full_constraints(formats={office}, engines=set(), installed_extras=set())
+    with pytest.raises(NoEligibleBackendError) as excinfo:
+        plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    detail = str(excinfo.value)
+    assert "libreoffice" in detail
+    assert "docling" in detail
+
+
+def make_analysis(signals: list[PageSignal], page_count: int, codes: tuple[str, ...] = ()) -> AnalysisResult:
+    diagnostics = [Diagnostic(level=DiagnosticLevel.INFO, code=code, message=f"synthetic hint {code}") for code in codes]
+    return AnalysisResult(source_hash="0" * 64, page_count=page_count, signals=signals, diagnostics=diagnostics)
+
+
+def make_signal(
+    page: int = 1, *, text_chars: int = 500, native: bool = True, blank: bool = False, replacement: float | None = None, images: int = 0
+) -> PageSignal:
+    return PageSignal(
+        page_number=page,
+        has_native_text=native,
+        text_chars=text_chars,
+        image_count=images,
+        blank=blank,
+        replacement_char_ratio=replacement,
+    )
+
+
 def full_constraints(**overrides: Any) -> RoutingConstraints:
     base: dict[str, Any] = {
         "installed_extras": set(OCR_EXTRAS),
@@ -1753,6 +1866,7 @@ def make_desc(
     required_engine: str | None = None,
     convert_extra: str | None = None,
     ocr_capable: bool = False,
+    format_engines: dict[str, str] | None = None,
 ) -> BackendDescriptor:
     asset = (
         ModelAssetDescriptor(
@@ -1776,5 +1890,6 @@ def make_desc(
             required_engine=required_engine,
             convert_extra=convert_extra,
             ocr_capable=ocr_capable,
+            format_engines=format_engines or {},
         ),
     )

@@ -29,7 +29,7 @@ from parsecraft.routing.classifier import (
     OcrFacts,
     PageOcrClassifier,
 )
-from parsecraft.routing.rules import FEATURE_TABLE_CODE, is_ocr
+from parsecraft.routing.rules import FEATURE_TABLE_CODE, format_engine, is_ocr
 
 #: Suffix → MIME for every source class this package can consume. Values
 #: must be claimed by at least one registered backend (invariant-tested).
@@ -221,6 +221,7 @@ def analyze_source(
     *,
     media_type: str,
     installed_extras: Collection[str] | None = None,
+    engines: Collection[str] | None = None,
     classifier: PageOcrClassifier | None = None,
     offline: bool = False,
 ) -> AnalysisResult:
@@ -228,7 +229,8 @@ def analyze_source(
 
     Selection and backend failures surface as :class:`NoAnalyzerError` or
     :class:`BackendError` — the CLI maps them onto its exit codes.
-    ``installed_extras`` threads through to :func:`choose_analyzer`.
+    ``installed_extras`` and ``engines`` thread through to
+    :func:`choose_analyzer`.
 
     ``offline`` (default ``False``) is the host's declared offline state, passed
     to the analyzer's factory as ``options["offline"]``: an analyzer that must
@@ -239,7 +241,7 @@ def analyze_source(
     per-page OCR-need facts into the analysis; a seam :class:`ClassifierError`
     falls back to the unmodified analysis (ADR-0004 A3).
     """
-    descriptor = choose_analyzer(registry.list_backends(), media_type, installed_extras=installed_extras)
+    descriptor = choose_analyzer(registry.list_backends(), media_type, installed_extras=installed_extras, engines=engines)
     backend = registry.create(descriptor.name, BackendConfig(name=descriptor.name, options={"offline": offline}))
     try:
         analysis = backend.analyze(source)
@@ -293,6 +295,7 @@ def choose_analyzer(
     media_type: str,
     *,
     installed_extras: Collection[str] | None = None,
+    engines: Collection[str] | None = None,
 ) -> BackendDescriptor:
     """Deterministic analyzer: base-install backends first, then name order.
 
@@ -301,15 +304,30 @@ def choose_analyzer(
     is installed — or dependency-free — win; only if none is available do we
     fall back to the full candidate list under the same ordering. ``None``
     keeps the historical behaviour exactly. Error types are unchanged.
+
+    ``engines`` is the same kind of host fact: a claimer that needs a system
+    binary for THIS format cannot analyze it when the binary is absent, so it
+    is only chosen when another candidate can. An analyzer that cannot run
+    would fail the whole conversion with "the X binary is not available" —
+    while a sibling claimer could have read the document.
     """
     candidates = [descriptor for descriptor in descriptors if media_type in descriptor.capabilities.supported_formats]
     if not candidates:
         raise NoAnalyzerError(media_type)
-    if installed_extras is None:
-        return sorted(candidates, key=_analyzer_key)[0]
-    available = [descriptor for descriptor in candidates if _extra_available(descriptor, installed_extras)]
-    pool = available if available else candidates
+    pool = candidates
+    if installed_extras is not None:
+        available = [descriptor for descriptor in candidates if _extra_available(descriptor, installed_extras)]
+        pool = available if available else candidates
+    if engines is not None:
+        runnable = [descriptor for descriptor in pool if _engine_available(descriptor, media_type, engines)]
+        pool = runnable if runnable else pool
     return sorted(pool, key=_analyzer_key)[0]
+
+
+def _engine_available(descriptor: BackendDescriptor, media_type: str, engines: Collection[str]) -> bool:
+    """Whether this backend can analyze this format on this host."""
+    engine = format_engine(descriptor, {media_type})
+    return engine is None or engine in engines
 
 
 def _analyzer_key(descriptor: BackendDescriptor) -> tuple[bool, bool, str]:

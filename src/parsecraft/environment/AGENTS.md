@@ -57,6 +57,16 @@ capabilities in `backends/` descriptors.
   composite: each of its requirements is also required by a sibling extra. One
   that grows a distinctive requirement is provable again and the declaration
   must go. There is no test-side exemption list any more (pc-5m9).
+- **Engine discovery DELEGATES to the backend that runs the engine.** The
+  `ENGINE_DISCOVERY` table maps an engine name to that engine's own lookup,
+  so the gate and the backend cannot disagree about what "installed" means:
+  `libreoffice` is found the way LiteParse finds it (PATH first, then the
+  macOS application bundle and the Windows install root), because a probe
+  that looked somewhere else would admit a backend whose own lookup fails —
+  a false positive routes a page into a pass that can only fail. A
+  format-scoped engine (`capabilities.format_engines`) is probed too: the
+  backend needs it for SOME of the formats it claims, so the host must have
+  it before that backend can answer those sources.
 - `EnvironmentInfo.ocr_backends` is the fact behind `allow_ocr`: the OCR
   harnesses this host can actually run, derived from the descriptors (`is_ocr`
   whose `optional_dependency_group` is installed, or whose required engine is

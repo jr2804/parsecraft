@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from parsecraft.backends.protocol import BackendDescriptor
 from parsecraft.ir.models import PageSignal
 from parsecraft.routing.models import Intent, RoutingPreference
-from parsecraft.routing.rules import FeatureHints, is_ocr
+from parsecraft.routing.rules import FeatureHints, format_engine, is_ocr
 
 #: Preferred backend per OCR flavor (code-owned naming contract).
 #:
@@ -116,9 +116,14 @@ class DeterministicJudge(RoutingJudge):
         self,
         preference: RoutingPreference = RoutingPreference.BALANCED,
         installed_extras: frozenset[str] = frozenset(),
+        media_type: str | None = None,
     ) -> None:
         self._preference = preference
         self._installed_extras = installed_extras
+        #: The source's media type — the one fact a format-scoped engine hangs
+        #: on. ``None`` (the default) means "no source known", and a
+        #: format-scoped engine is then not judged: the historical behaviour.
+        self._media_type = media_type
 
     def cache_identity(self) -> str:
         """Cache-key slice: two preference axes must never share an entry."""
@@ -137,7 +142,16 @@ class DeterministicJudge(RoutingJudge):
         preference, so the page context a provider judge weighs cannot change
         what happens when no provider is configured (A8).
         """
-        ordered = sorted(candidates, key=lambda descriptor: _sort_key(descriptor, intent, self._preference, self._installed_extras))
+        ordered = sorted(
+            candidates,
+            key=lambda descriptor: _sort_key(
+                descriptor,
+                intent,
+                self._preference,
+                self._installed_extras,
+                self._media_type,
+            ),
+        )
         return [descriptor.name for descriptor in ordered]
 
 
@@ -268,12 +282,13 @@ def _sort_key(
     intent: Intent,
     preference: RoutingPreference,
     installed_extras: frozenset[str] = frozenset(),
-) -> tuple[int, float, str]:
+    media_type: str | None = None,
+) -> tuple[int, int, float, str]:
     preferred = PREFERRED_BACKENDS[intent]
     ocr = is_ocr(descriptor)
     if intent is Intent.NATIVE:
-        # Execution tier: the dependency-free native family leads, extra-backed
-        # parsers (liteparse, docling, ...) follow, OCR is the last resort.
+        # Execution tier: the dependency-free native family leads, real parsers
+        # (liteparse, docling, ...) follow, OCR is the last resort.
         # Name order alone would hand plain text to a heavyweight engine just
         # because it sorts earlier. A10: "dependency-free" is a fact about THIS
         # host — a backend whose convert extra is absent here behaves like an
@@ -286,13 +301,38 @@ def _sort_key(
             family_rank = 1  # extra-backed for THIS host
         elif descriptor.capabilities.optional_dependency_group is not None:
             family_rank = 1
+        elif _engine_gated(descriptor, media_type):
+            # A backend that needs a system binary for THIS source is not
+            # dependency-free for it: the same library reads a PDF in-process
+            # and renders a DOCX through LibreOffice. Such a backend is a
+            # parser among parsers, never the lead over an in-process reader.
+            family_rank = 1
         else:
             family_rank = 0
     elif preferred is not None:
         family_rank = 0 if descriptor.name == preferred else (1 if ocr else 2)
     else:
         family_rank = 0 if ocr else 1
-    return (family_rank, _strength(descriptor.capabilities.estimated_vram_gb, preference), descriptor.name)
+    return (family_rank, _not_deliverable(descriptor, installed_extras), _strength(descriptor.capabilities.estimated_vram_gb, preference), descriptor.name)
+
+
+def _engine_gated(descriptor: BackendDescriptor, media_type: str | None) -> bool:
+    """Whether this backend needs an external engine to read THIS source."""
+    formats = {media_type} if media_type is not None else set()
+    return format_engine(descriptor, formats) is not None
+
+
+def _not_deliverable(descriptor: BackendDescriptor, installed_extras: frozenset[str]) -> int:
+    """1 when this backend cannot deliver on this host, 0 when it can.
+
+    A backend whose convert extra is absent here cannot produce the document
+    at all — its import boundary is missing. It stays a candidate (demote,
+    never hide) but it never leads while a deliverable candidate is there.
+    """
+    convert_extra = descriptor.capabilities.convert_extra
+    if convert_extra is None or convert_extra in installed_extras:
+        return 0
+    return 1
 
 
 def _strength(vram: float | None, preference: RoutingPreference) -> float:

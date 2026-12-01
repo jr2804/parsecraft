@@ -7,7 +7,7 @@ judge only ever re-ranks what this module accepts. Rules live in one table
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from pydantic import BaseModel
 
@@ -105,8 +105,12 @@ def is_actionable(descriptor: BackendDescriptor, constraints: RoutingConstraints
     is not actionable: the extra was never the reason, and telling the user to
     install it would be advice about a conversion that would not have changed.
     The test is a second eligibility run with that one fact supplied.
+
+    A missing ENGINE is actionable for the same reason and with the same
+    shape: an OS package is the one fact that would admit the backend (the
+    engine gate exists to refuse exactly that).
     """
-    if reason is not EligibilityReason.MISSING_OPTIONAL_DEPENDENCY:
+    if reason not in (EligibilityReason.MISSING_OPTIONAL_DEPENDENCY, EligibilityReason.ENGINE_MISSING):
         return False
     return exclusion(descriptor, constraints, assume=reason) is None
 
@@ -170,8 +174,35 @@ def exclusion(
     # compared against the host's probed engines and nothing else — no backend
     # name is special-cased (ADR-0008 decision 13).
     elif capabilities.required_engine is not None and capabilities.required_engine not in constraints.engines:
-        found = _exclusion(descriptor, EligibilityReason.ENGINE_MISSING, f"the {capabilities.required_engine} engine is not installed on this host")
+        if assume is not EligibilityReason.ENGINE_MISSING:
+            found = _exclusion(descriptor, EligibilityReason.ENGINE_MISSING, f"the {capabilities.required_engine} engine is not installed on this host")
+    else:
+        engine = format_engine(descriptor, constraints.formats)
+        if engine is not None and engine not in constraints.engines and assume is not EligibilityReason.ENGINE_MISSING:
+            found = _exclusion(descriptor, EligibilityReason.ENGINE_MISSING, f"the {engine} engine is not installed on this host")
     return found
+
+
+def format_engine(descriptor: BackendDescriptor, formats: Collection[str] | None) -> str | None:
+    """The external engine this backend needs to read one of these formats.
+
+    ``None`` when the backend needs no engine for them. The backend-level
+    ``required_engine`` covers EVERY format the backend claims, so a
+    format-scoped need only ever narrows it: a parser that renders office
+    documents through LibreOffice but reads PDFs in-process declares the
+    engine per format, and one that needs a binary for everything declares it
+    once (ADR-0008 decision 13).
+    """
+    capabilities = descriptor.capabilities
+    if capabilities.required_engine is not None:
+        return capabilities.required_engine
+    if not formats:
+        return None
+    for media_type in formats:
+        engine = capabilities.format_engines.get(media_type)
+        if engine is not None:
+            return engine
+    return None
 
 
 def _exclusion(descriptor: BackendDescriptor, reason: EligibilityReason, detail: str) -> Exclusion:

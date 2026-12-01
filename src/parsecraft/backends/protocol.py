@@ -173,6 +173,16 @@ class BackendCapabilities(BaseModel):
     #: generic on purpose: routing compares it against the host's probed
     #: engines and special-cases no backend name (ADR-0008 decision 13).
     required_engine: str | None = None
+    #: External engine this backend needs to read ONE SPECIFIC format, keyed by
+    #: MIME media type. It is the per-format twin of ``required_engine``: a
+    #: backend may need a system binary for one format and nothing at all for
+    #: another (a parser that renders office documents through LibreOffice but
+    #: reads PDFs in-process). A backend-level ``required_engine`` already
+    #: covers every format it claims, so the two never disagree — the
+    #: format-scoped map only adds the formats whose need is narrower.
+    #: Routing compares the engine name against the host's probed engines and
+    #: special-cases no backend name (ADR-0008 decision 13).
+    format_engines: dict[str, str] = Field(default_factory=dict)
     #: The constructor option keys this backend accepts through
     #: ``BackendConfig.options``. ``None`` (the default) means the backend does
     #: not declare its option surface — the permissive mode a third-party

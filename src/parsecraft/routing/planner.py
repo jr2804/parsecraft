@@ -50,7 +50,15 @@ def plan_route(
     """
     if not analysis.signals:
         raise RoutingError("analysis carries no page signals to route")
-    active_judge: RoutingJudge = judge if judge is not None else DeterministicJudge(constraints.preference, frozenset(constraints.installed_extras))
+    active_judge: RoutingJudge = (
+        judge
+        if judge is not None
+        else DeterministicJudge(
+            constraints.preference,
+            frozenset(constraints.installed_extras),
+            _source_media_type(constraints.formats),
+        )
+    )
     eligible, excluded = _partition(backends, constraints)
     if constraints.only_backend is not None:
         # A pin is a hard filter: pages it cannot serve fail loudly (pc-4u7,
@@ -60,7 +68,7 @@ def plan_route(
             raise NoEligibleBackendError(None, _pinned_detail(constraints.only_backend, excluded))
         eligible = pinned
     if not eligible:
-        raise NoEligibleBackendError(None, "no backend satisfies the hard constraints")
+        raise NoEligibleBackendError(None, _no_eligible_detail(excluded))
     hints = extract_hints(analysis)
 
     pages: list[PageRoute] = []
@@ -146,6 +154,34 @@ def _partition(
             )
         )
     return eligible, excluded
+
+
+def _source_media_type(formats: set[str]) -> str | None:
+    """The source's media type, when the plan names exactly one.
+
+    The judge needs it to know whether a backend needs a system binary for
+    THIS source (a format-scoped engine): the same library reads a PDF
+    in-process and renders a DOCX through LibreOffice.
+    """
+    return next(iter(formats)) if len(formats) == 1 else None
+
+
+def _no_eligible_detail(excluded: Sequence[Exclusion]) -> str:
+    """Why no backend could answer — the remedies, not just the verdict.
+
+    "no backend satisfies the hard constraints" told the operator that the
+    conversion failed and nothing about what would have made it work. The
+    ACTIONABLE exclusions are exactly that: one missing extra or one missing
+    engine, each naming the single fact that would admit a backend for this
+    source. An exclusion that would not have changed the conversion (a backend
+    that could not have read this format anyway) is left out — advice about a
+    conversion that would not have happened is noise.
+    """
+    actionable = sorted((item for item in excluded if item.actionable), key=lambda item: item.backend)
+    if not actionable:
+        return "no backend satisfies the hard constraints"
+    remedies = "; ".join(f"{item.backend}: {item.detail}" for item in actionable)
+    return f"no backend satisfies the hard constraints ({remedies})"
 
 
 def _pinned_detail(name: str, excluded: Sequence[Exclusion]) -> str:

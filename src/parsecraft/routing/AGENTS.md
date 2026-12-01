@@ -53,6 +53,26 @@ identical plan.
   operator installed (ADR-0010 amendment 3). It applies to every
   non-`NATIVE` intent and deliberately exempts `preferred_backend`: naming a
   backend with `--backend` is the caller's own choice, not a judge's verdict.
+- **An engine may be required PER FORMAT** (`capabilities.format_engines`):
+  a backend can need a system binary for one format and nothing at all for
+  another — a parser that renders office documents through LibreOffice but
+  reads PDFs in-process. The backend-level `required_engine` covers EVERY
+  format the backend claims, so the format-scoped map only narrows it.
+  `rules.format_engine(descriptor, formats)` is the one reader of both, and
+  the exclusion it produces is `ENGINE_MISSING` — which is **actionable**,
+  because the missing engine is the one fact that would admit the backend
+  (an OS package). The host lookup mirrors the backend's own
+  (`environment/probe.py`), so the gate and the backend cannot disagree.
+- **A backend that needs an engine for THIS source is not dependency-free
+  for it** (the judge's NATIVE tier): such a backend is ranked among the
+  parsers, never over one that reads the format in-process. It is a
+  FORMAT-scoped rule — the same library keeps the native tier for a PDF it
+  reads without a binary. The judge needs the source's media type for it,
+  which the planner passes in (`DeterministicJudge(..., media_type=...)`).
+  A backend whose `convert_extra` is absent on this host is likewise never
+  the lead while a deliverable candidate is there: it cannot produce the
+  document at all (its import boundary is missing), so it is demoted behind
+  the candidates that can — demoted, never hidden.
 - **A dropped candidate is recorded, not just absent** (pc-mv0):
   `rules.exclusion(descriptor, constraints)` returns the reason the code-owned
   constraints refused a candidate (one `EligibilityReason` per rule, in
