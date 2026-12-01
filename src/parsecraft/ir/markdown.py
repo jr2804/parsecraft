@@ -7,8 +7,9 @@ no silent dropping. Rules: ``AGENTS.md`` next to this file.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
+from parsecraft.ir.assets import is_inline
 from parsecraft.ir.models import ChunkKind, DocumentResult, PageResult, StructuredChunk
 
 #: Fallback heading level when a heading chunk carries no ``heading_level``.
@@ -72,20 +73,56 @@ def to_markdown(result: DocumentResult) -> str:
 
 def render_page(page: PageResult) -> str:
     """Render one page: marker comment, then every block in reading order."""
-    body = "\n\n".join(render_block(block) for block in page.blocks)
+    assets = _asset_uris(page)
+    body = "\n\n".join(render_block(block, assets) for block in page.blocks)
     marker = f"<!-- page {page.page_number} -->"
     return f"{marker}\n\n{body}" if body else marker
 
 
-def render_block(chunk: StructuredChunk) -> str:
+def render_block(chunk: StructuredChunk, assets: Mapping[str, str] | None = None) -> str:
     """Render one chunk and its descendants to Markdown, depth-first in order."""
-    parts = [render_chunk(chunk), *(render_block(child) for child in chunk.children)]
+    parts = [render_chunk(chunk, assets), *(render_block(child, assets) for child in chunk.children)]
     return "\n\n".join(part for part in parts if part)
 
 
-def render_chunk(chunk: StructuredChunk) -> str:
+def render_chunk(chunk: StructuredChunk, assets: Mapping[str, str] | None = None) -> str:
     """Render a chunk's own content according to its kind (no descendants)."""
+    if chunk.kind is ChunkKind.FIGURE:
+        return _figure(chunk, assets)
     renderer = _BY_KIND.get(chunk.kind)
     if renderer is None:
         return chunk.content
     return renderer(chunk)
+
+
+def _asset_uris(page: PageResult) -> dict[str, str]:
+    """The page's assets by id, with the URI each payload lives at."""
+    return {asset.id: asset.uri for asset in page.assets}
+
+
+def _figure(chunk: StructuredChunk, assets: Mapping[str, str] | None) -> str:
+    """A figure chunk: an image link when its asset is a file, else its text.
+
+    An INLINED asset (a ``data:`` URI) renders as the chunk's own content —
+    its alt text — because inlining megabytes of base64 into a Markdown
+    document helps nobody. An asset that was written to a FILE renders as an
+    image link, which is the only way the picture itself reaches a Markdown
+    reader.
+    """
+    asset_id = chunk.metadata.get("asset_id")
+    uri = assets.get(asset_id, "") if assets and asset_id else ""
+    if not uri or is_inline(uri):
+        return chunk.content
+    return f"![{_alt_text(chunk.content)}]({_destination(uri)})"
+
+
+def _alt_text(content: str) -> str:
+    """The alt text of an image link: one line, with the brackets escaped."""
+    return " ".join(content.split()).replace("[", "\\[").replace("]", "\\]")
+
+
+def _destination(uri: str) -> str:
+    """A Markdown link destination: angle-bracketed when it needs to be."""
+    if any(character in uri for character in " ()<>"):
+        return f"<{uri}>"
+    return uri

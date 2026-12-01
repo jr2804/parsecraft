@@ -7,9 +7,11 @@ from datetime import UTC, datetime
 import pytest
 
 from parsecraft.ir import (
+    AssetKind,
     ChunkKind,
     DocumentMetadata,
     DocumentResult,
+    ExtractedAsset,
     PageResult,
     StructuredChunk,
     to_markdown,
@@ -56,6 +58,68 @@ def test_header_footer_cannot_break_out_of_comment() -> None:
     rendered = render_block(_chunk(ChunkKind.HEADER, "evil --> drop"))
     assert rendered == "<!-- header: evil -- > drop -->"
     assert rendered.count("-->") == 1
+
+
+def test_a_figure_with_an_inline_asset_renders_its_text() -> None:
+    """An inlined payload is not inlined into the Markdown — its text is."""
+    page = PageResult(page_number=1, blocks=[_chunk(ChunkKind.FIGURE, "a diagram", asset_id="a1")])
+    page = page.model_copy(
+        update={
+            "assets": [
+                ExtractedAsset(
+                    id="a1",
+                    kind=AssetKind.IMAGE,
+                    media_type="image/png",
+                    uri="data:image/png;base64,AAAA",
+                )
+            ]
+        }
+    )
+    assert "a diagram" in to_markdown(DocumentResult(metadata=_metadata(page_count=1), pages=[page]))
+    assert "data:image" not in to_markdown(DocumentResult(metadata=_metadata(page_count=1), pages=[page]))
+
+
+def test_a_figure_with_a_file_asset_renders_an_image_link() -> None:
+    """The picture itself reaches the Markdown when its asset is a file."""
+    page = PageResult(page_number=1, blocks=[_chunk(ChunkKind.FIGURE, "a diagram", asset_id="a1")])
+    page = page.model_copy(
+        update={
+            "assets": [
+                ExtractedAsset(
+                    id="a1",
+                    kind=AssetKind.IMAGE,
+                    media_type="image/png",
+                    uri="assets/a1.png",
+                )
+            ]
+        }
+    )
+    markdown = to_markdown(DocumentResult(metadata=_metadata(page_count=1), pages=[page]))
+    assert "![a diagram](assets/a1.png)" in markdown
+
+
+def test_a_figure_without_an_asset_renders_its_text() -> None:
+    """A dangling figure is still content — it is not a broken link."""
+    assert render_block(_chunk(ChunkKind.FIGURE, "a diagram")) == "a diagram"
+
+
+def test_an_image_link_escapes_its_alt_text_and_brackets_its_path() -> None:
+    """Brackets in the alt text and spaces in the path stay readable."""
+    page = PageResult(page_number=1, blocks=[_chunk(ChunkKind.FIGURE, "a [bracket]\nsecond line", asset_id="a1")])
+    page = page.model_copy(
+        update={
+            "assets": [
+                ExtractedAsset(
+                    id="a1",
+                    kind=AssetKind.IMAGE,
+                    media_type="image/png",
+                    uri="my assets/a1.png",
+                )
+            ]
+        }
+    )
+    markdown = to_markdown(DocumentResult(metadata=_metadata(page_count=1), pages=[page]))
+    assert "![a \\[bracket\\] second line](<my assets/a1.png>)" in markdown
 
 
 def test_document_projection_has_page_marker_and_trailing_newline() -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from collections.abc import Sequence
@@ -31,7 +32,19 @@ from parsecraft.backends.protocol import (
 from parsecraft.cli import config as cli_config
 from parsecraft.cli.app import app
 from parsecraft.environment import EnvironmentInfo
-from parsecraft.ir import ChunkKind, Diagnostic, DiagnosticLevel, DocumentMetadata, DocumentResult, PageResult, PageSignal, QualitySignal, StructuredChunk
+from parsecraft.ir import (
+    AssetKind,
+    ChunkKind,
+    Diagnostic,
+    DiagnosticLevel,
+    DocumentMetadata,
+    DocumentResult,
+    ExtractedAsset,
+    PageResult,
+    PageSignal,
+    QualitySignal,
+    StructuredChunk,
+)
 from parsecraft.pipeline.analysis import NoAnalyzerError, UnsupportedSourceError, choose_analyzer, media_type_for
 from parsecraft.providers import _endpoints as endpoints
 from parsecraft.routing import Intent, MachineProfile, PageContext, RoutingConstraints, RoutingJudge, RoutingPreference
@@ -62,6 +75,7 @@ class _StubBackend:
         convert_error: Exception | None = None,
         fail_on_page: int | None = None,
         seen: list[float | None] | None = None,
+        assets: list[ExtractedAsset] | None = None,
     ) -> None:
         self.name = name
         self.capabilities = capabilities
@@ -71,6 +85,8 @@ class _StubBackend:
         self._fail_on_page = fail_on_page
         #: The deadlines the pipeline handed to this backend (pc-8e6).
         self._seen = seen
+        #: The assets the page carries (the figure surface).
+        self._assets = list(assets or [])
 
     def convert(self, request: ConversionRequest) -> BackendResult:
         if self._seen is not None:
@@ -92,8 +108,20 @@ class _StubBackend:
                             content=self._content,
                             page_number=number,
                             reading_order=0,
-                        )
+                        ),
+                        *[
+                            StructuredChunk(
+                                id=f"{self.name}-{number}-1",
+                                kind=ChunkKind.FIGURE,
+                                content="",
+                                page_number=number,
+                                reading_order=1,
+                                metadata={"asset_id": asset.id},
+                            )
+                            for asset in self._assets[:1]
+                        ],
                     ],
+                    assets=[asset.model_copy(update={"id": asset.id}) for asset in self._assets],
                 )
                 for number in numbers
             ],
@@ -137,6 +165,7 @@ class _StubFactory:
         convert_error: Exception | None = None,
         fail_on_page: int | None = None,
         seen: list[float | None] | None = None,
+        assets: list[ExtractedAsset] | None = None,
     ) -> None:
         self.descriptor = descriptor
         self._content = content
@@ -145,6 +174,7 @@ class _StubFactory:
         self._convert_error = convert_error
         self._fail_on_page = fail_on_page
         self._seen = seen
+        self._assets = list(assets or [])
 
     def __call__(self, config: BackendConfig) -> DocumentBackend:
         if self._fail:
@@ -157,6 +187,7 @@ class _StubFactory:
             convert_error=self._convert_error,
             fail_on_page=self._fail_on_page,
             seen=self._seen,
+            assets=self._assets,
         )
 
 
@@ -487,6 +518,62 @@ def test_convert_output_write_failure_is_typed_error(tmp_path: Path, registry: B
     assert "cannot write" in text
     assert str(target) in text
     assert not target.exists()
+
+
+def test_convert_assets_dir_writes_the_figures_as_files(tmp_path: Path, registry: BackendRegistry) -> None:
+    """--assets-dir puts the pictures on disk and links them from the output."""
+    _register(
+        registry,
+        _descriptor("native-text", ("text/plain",)),
+        content="converted paragraph",
+        assets=[_inline_asset("a1")],
+    )
+    target = tmp_path / "assets"
+    result = runner.invoke(app, ["convert", str(_source_file(tmp_path)), "--assets-dir", str(target)])
+    assert result.exit_code == 0
+    written = target / "doc" / "a1.png"
+    assert written.read_bytes() == b"\x89PNG pixels"
+    # The Markdown links the file instead of inlining the payload.
+    assert f"![]({written})" in result.output
+    assert "data:image" not in result.output
+
+
+def test_convert_assets_dir_composes_with_json(tmp_path: Path, registry: BackendRegistry) -> None:
+    """The JSON carries the path, so the payload is not inlined twice."""
+    _register(
+        registry,
+        _descriptor("native-text", ("text/plain",)),
+        content="converted paragraph",
+        assets=[_inline_asset("a1")],
+    )
+    target = tmp_path / "ir.json"
+    result = runner.invoke(
+        app,
+        ["convert", str(_source_file(tmp_path)), "--assets-dir", str(tmp_path / "assets"), "--json", "-o", str(target)],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    asset = payload["pages"][0]["assets"][0]
+    assert asset["uri"] == str(tmp_path / "assets" / "doc" / "a1.png")
+    assert "data:image" not in target.read_text(encoding="utf-8")
+
+
+def test_convert_assets_dir_write_failure_is_a_typed_error(tmp_path: Path, registry: BackendRegistry, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A directory that cannot be written is a typed exit-1 error."""
+    _register(
+        registry,
+        _descriptor("native-text", ("text/plain",)),
+        content="converted paragraph",
+        assets=[_inline_asset("a1")],
+    )
+
+    def _deny(self: Path, *args: object, **kwargs: object) -> int:
+        raise PermissionError("disk says no")
+
+    monkeypatch.setattr(Path, "mkdir", _deny)
+    result = runner.invoke(app, ["convert", str(_source_file(tmp_path)), "--assets-dir", str(tmp_path / "assets")])
+    assert result.exit_code == 1
+    assert "cannot write the assets" in _text(result)
 
 
 def test_convert_no_auto_requires_backend(tmp_path: Path, registry: BackendRegistry) -> None:
@@ -1424,6 +1511,16 @@ def _source_file(tmp_path: Path, name: str = "doc.txt", text: str = _LONG_TEXT) 
     return path
 
 
+def _inline_asset(asset_id: str) -> ExtractedAsset:
+    """One asset with its payload inlined, the way a backend hands it over."""
+    return ExtractedAsset(
+        id=asset_id,
+        kind=AssetKind.IMAGE,
+        media_type="image/png",
+        uri="data:image/png;base64," + base64.b64encode(b"\x89PNG pixels").decode("ascii"),
+    )
+
+
 def test_cache_command_rejects_an_unknown_action() -> None:
     """`cache clear` is the only positional action; anything else is a usage error."""
     result = runner.invoke(app, ["cache", "bogus"])
@@ -1496,6 +1593,7 @@ def _register(
     convert_error: Exception | None = None,
     fail_on_page: int | None = None,
     seen: list[float | None] | None = None,
+    assets: list[ExtractedAsset] | None = None,
 ) -> None:
     registry.register(
         descriptor.name,
@@ -1507,6 +1605,7 @@ def _register(
             convert_error=convert_error,
             fail_on_page=fail_on_page,
             seen=seen,
+            assets=assets,
         ),
     )
 

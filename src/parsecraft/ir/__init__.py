@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from parsecraft.ir.assets import materialize_assets
 from parsecraft.ir.markdown import render_block, render_page, to_markdown
 from parsecraft.ir.models import (
     SCHEMA_VERSION,
@@ -58,6 +59,7 @@ __all__ = [
     "SourceSpan",
     "StructuredChunk",
     "TraceEntry",
+    "materialize_assets",
     "render_block",
     "render_page",
     "to_markdown",

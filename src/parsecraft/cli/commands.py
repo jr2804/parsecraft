@@ -28,6 +28,8 @@ from parsecraft.cli.convert import (
 )
 from parsecraft.cli.errors import CliError
 from parsecraft.config import ConfigCheckReport, ConfigError
+from parsecraft.ir.assets import is_inline, materialize_assets
+from parsecraft.ir.models import DocumentResult
 from parsecraft.routing import RoutingPreference
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -196,6 +198,17 @@ def convert(
         Path | None,
         typer.Option("--output", "-o", dir_okay=False, help="Write the result to PATH (UTF-8) instead of stdout; the directory must already exist"),
     ] = None,
+    assets_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--assets-dir",
+            help=(
+                "Write the document's assets (figures) as files under DIR instead of inlining them; "
+                "each document gets its own subdirectory, and the links in the output resolve against "
+                "the current directory"
+            ),
+        ),
+    ] = None,
     config_file: args.ConfigFileOption = None,
     verbose: args.VerboseFlag = False,
 ) -> None:
@@ -257,6 +270,16 @@ def convert(
     warn_empty_output_notes(document)
     warn_excluded_backend_notes(document)
     warn_requested_backend_notes(document)
+    if assets_dir is not None:
+        # The figures as FILES: one directory per source document, so two
+        # documents never write over each other's assets.
+        target = assets_dir / source.stem
+        try:
+            document = materialize_assets(document, target)
+        except OSError as exc:
+            typer.echo(f"error: cannot write the assets to {target}: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+        typer.echo(f"wrote {_written_assets(document)} asset(s) to {target}", err=True)
     rendered = render(document, as_json=as_json)
     if output is None:
         typer.echo(rendered)
@@ -266,6 +289,11 @@ def convert(
     except OSError as exc:
         typer.echo(f"error: cannot write {output}: {exc}", err=True)
         raise typer.Exit(code=1) from exc
+
+
+def _written_assets(document: DocumentResult) -> int:
+    """How many of the document's assets now live in a file."""
+    return sum(1 for page in document.pages for asset in page.assets if not is_inline(asset.uri))
 
 
 def inspect(
