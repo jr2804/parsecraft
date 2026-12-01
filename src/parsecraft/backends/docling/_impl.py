@@ -84,6 +84,7 @@ from parsecraft.ir.models import (
     StructuredChunk,
     utcnow,
 )
+from parsecraft.ir.signals import measured_signal
 
 #: docling item label -> IR chunk kind (default ``PARAGRAPH`` for text items).
 #: ``result.document`` is a genuine docling-core ``DoclingDocument`` either
@@ -295,15 +296,7 @@ class DoclingBackend:
             signals = _pdf_signals(data)
         else:
             text = data.decode("utf-8", errors="replace")
-            signals = [
-                PageSignal(
-                    page_number=1,
-                    has_native_text=bool(text.strip()),
-                    text_chars=len(text),
-                    image_count=0,
-                    blank=not text.strip(),
-                )
-            ]
+            signals = [measured_signal(1, text, blank=not text.strip())]
         return AnalysisResult(
             source_hash=hashlib.sha256(data).hexdigest(),
             page_count=len(signals),

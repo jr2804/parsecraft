@@ -30,12 +30,12 @@ from parsecraft.ir.models import (
     ChunkKind,
     FailureCode,
     PageResult,
-    PageSignal,
     PassFailure,
     PassKind,
     StructuredChunk,
     utcnow,
 )
+from parsecraft.ir.signals import proxy_signal
 
 # Decoder or output changes must invalidate earlier cached documents (pc-9p6.14).
 NATIVE_BACKEND_VERSION = "0.1.3"
@@ -113,15 +113,7 @@ class NativeBackendBase:
         return AnalysisResult(
             source_hash=hashlib.sha256(data).hexdigest(),
             page_count=self._page_count(data),
-            signals=[
-                PageSignal(
-                    page_number=1,
-                    has_native_text=not blank,
-                    text_chars=len(data),
-                    image_count=self._count_images(data),
-                    blank=blank,
-                )
-            ],
+            signals=[proxy_signal(1, len(data), image_count=self._count_images(data), blank=blank)],
         )
 
     def convert(self, request: ConversionRequest) -> BackendResult:

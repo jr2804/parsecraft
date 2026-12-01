@@ -18,6 +18,9 @@ identical plan.
 - `rules.py` — the single signal→intent rule table (`INTENT_RULES`,
   thresholds `NATIVE_MIN_TEXT_CHARS` / `MAX_REPLACEMENT_RATIO` /
   `HEAVY_IMAGE_COUNT`), feature-hint extraction, hard eligibility.
+- The signals themselves are built by `ir.signals` (`measured_signal` /
+  `proxy_signal`) — the ONE owner of what a signal means, so the router
+  compares the same thing whatever analyzer produced it.
 - `judge.py` — `RoutingJudge` Protocol + `DeterministicJudge` + `JudgeSpec`,
   `MachineProfile` (the host facts a judge may rank with), and the
   `JudgeProviderLoader` protocol (spec + optional host facts → judge).
@@ -28,6 +31,20 @@ identical plan.
 
 ## Local Contracts
 
+- **The thresholds are coarse ON PURPOSE, and the divergence is measured.**
+  `NATIVE_MIN_TEXT_CHARS` (40) is compared against `text_chars`, and two
+  analyzers of the SAME PDF count the text their own engine extracted — a
+  markdown rendering, the raw text layer, a PDFium extraction. Measured
+  2026-12-01 on the same 492-page PDF (`text_chars` of page 1):
+  `liteparse` 197, `pymupdf` 267, `pdf-inspector` 287 — tens of percent
+  apart. Only a page in a narrow band around the threshold can therefore
+  land differently, and the page classifier's verdict
+  (`classifier_needs_ocr`, augment-only) is what settles that band. The
+  container formats' byte proxy over-estimates instead, which is the safe
+  direction — and it cannot escalate anything, because no OCR backend
+  claims the office or text formats. The signal's meaning lives in ONE
+  place (`ir.signals`), so a reader does not have to know which analyzer
+  produced a number to know what it says.
 - Hard constraints are code-owned and never delegated: extras installed,
   GPU usability *and* VRAM budget vs `gpu_requirement` (only
   `GPU_REQUIRED` = 1.0 is hard-gated, and only with a usable runtime and a

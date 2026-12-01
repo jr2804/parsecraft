@@ -391,6 +391,13 @@ def page_needs_ocr(signal: PageSignal) -> bool:
 
     A classifier verdict is augment-only: it can add OCR-need, never remove
     text-statistics OCR-need (ADR-0004 A2).
+
+    The text test is deliberately COARSE: ``text_chars`` is the analyzer's
+    own count of the page's text, and two analyzers of the same PDF differ
+    by tens of percent (measured in ``routing/AGENTS.md``), so only a page
+    in a narrow band around ``NATIVE_MIN_TEXT_CHARS`` can land
+    differently. A container format's byte proxy over-estimates, which
+    keeps a text-bearing document native.
     """
     if signal.classifier_needs_ocr is True:
         return True

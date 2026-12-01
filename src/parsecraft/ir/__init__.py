@@ -32,6 +32,7 @@ from parsecraft.ir.models import (
     TraceEntry,
     utcnow,
 )
+from parsecraft.ir.signals import measured_signal, proxy_signal
 
 __all__ = [
     "SCHEMA_VERSION",
@@ -60,6 +61,8 @@ __all__ = [
     "StructuredChunk",
     "TraceEntry",
     "materialize_assets",
+    "measured_signal",
+    "proxy_signal",
     "render_block",
     "render_page",
     "to_markdown",

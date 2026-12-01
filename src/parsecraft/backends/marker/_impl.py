@@ -49,7 +49,6 @@ from parsecraft.backends.protocol import (
     BackendResult,
     ConversionRequest,
     DocumentBackend,
-    PageSignal,
     SourceDocument,
 )
 from parsecraft.backends.source import path_from_file_uri
@@ -63,6 +62,7 @@ from parsecraft.ir.models import (
     StructuredChunk,
     utcnow,
 )
+from parsecraft.ir.signals import proxy_signal
 
 #: Default marker page separator (``"-" * 48`` per marker.renderers.markdown).
 _PAGE_SEPARATOR = "-" * 48
@@ -172,16 +172,7 @@ class MarkerBackend:
         return AnalysisResult(
             source_hash=hashlib.sha256(data).hexdigest(),
             page_count=1,
-            signals=[
-                PageSignal(
-                    page_number=1,
-                    has_native_text=bool(data),
-                    text_chars=len(data),
-                    image_count=0,
-                    blank=not data,
-                    replacement_char_ratio=None,
-                )
-            ],
+            signals=[proxy_signal(1, len(data))],
         )
 
 

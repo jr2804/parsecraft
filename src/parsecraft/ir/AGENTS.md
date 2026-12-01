@@ -14,6 +14,10 @@ from them.
   trace/failure records). `SCHEMA_VERSION` lives here.
 - `markdown.py` — deterministic projection (`to_markdown`,
   `render_page`, `render_block`).
+- `signals.py` — the ONE owner of what an analysis signal means: the two
+  builders every analyzer uses (`measured_signal` for one that HAS the
+  page's text, `proxy_signal` for one that cannot count it cheaply and
+  reports the source's byte length instead).
 - `assets.py` — the asset surface: materializing the IR's assets as files
   (`materialize_assets`, `is_inline`), dropping them (`drop_assets`), and the
   closed delivery set (`AssetMode`: `inline` / `files` / `none`). It also owns
@@ -50,6 +54,15 @@ from them.
   different backends. It is `None` when no pass produced the page.
 - Projection must stay deterministic and dependency-free: same
   `DocumentResult` → byte-identical Markdown.
+- **A signal is built by ONE of two builders** (`ir.signals`), so a reader
+  does not have to know which analyzer produced a number to know what it
+  says: `measured_signal` for an analyzer that HAS the page's text
+  (`text_chars` = its characters), `proxy_signal` for one that cannot count
+  the text cheaply — a container format — and reports the source's byte
+  length instead. The proxy OVER-estimates (UTF-8 bytes >= characters),
+  which is the safe direction: it keeps a text-bearing document on the
+  native route instead of escalating it to OCR. It cannot escalate anything
+  either, because no OCR backend claims the formats whose analyzers use it.
 - **A LIST chunk is ONE list item, and it says what it is in its metadata.**
   The convention every backend follows: `list_type` (`bullet` or `ordered`),
   `item_index` (the item's ordinal within its list) and `level` (the nesting
@@ -83,4 +96,5 @@ from them.
 ## Verification
 
 `mise test` — `tests/ir/test_ir.py`, `tests/ir/test_markdown_projection.py`,
-`tests/ir/test_assets.py`, `tests/typing_consumer.py` (ty-checked).
+`tests/ir/test_assets.py`, `tests/ir/test_signals.py`,
+`tests/typing_consumer.py` (ty-checked).

@@ -232,11 +232,28 @@ class Diagnostic(BaseModel):
 
 
 class PageSignal(BaseModel):
-    """Deterministic per-page analysis signal (planner input state)."""
+    """Deterministic per-page analysis signal (planner input state).
+
+    The fields mean the same thing for every backend, and
+    :mod:`parsecraft.ir.signals` is the ONE owner of how a signal is built:
+    ``measured_signal`` for an analyzer that HAS the page's text,
+    ``proxy_signal`` for one that cannot count the text cheaply (a
+    container format) and reports the source's byte length instead.
+
+    ``text_chars`` is therefore the length of the text the analyzer
+    extracted, in CHARACTERS — or, for a proxy, the source's byte length,
+    which OVER-estimates it (UTF-8 bytes >= characters). The over-estimate
+    is the safe direction: it keeps a text-bearing document on the native
+    route instead of escalating it to OCR.
+    """
 
     page_number: int = Field(ge=1)
     has_native_text: bool
+    #: The characters of the page's native text — or the source's byte
+    #: length for an analyzer that reports a proxy (see the class docstring).
     text_chars: int = Field(ge=0)
+    #: The pictures the page carries. An analyzer that cannot see them
+    #: without parsing the document reports 0.
     image_count: int = Field(ge=0)
     #: No native text (nothing survived stripping) — deliberately NOT "nothing
     #: on the page": an image-only scan is ``blank`` with ``image_count > 0``.

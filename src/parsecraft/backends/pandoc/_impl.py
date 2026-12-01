@@ -62,7 +62,6 @@ from parsecraft.backends.protocol import (
     BackendResult,
     ConversionRequest,
     DocumentBackend,
-    PageSignal,
     SourceDocument,
 )
 from parsecraft.backends.source import path_from_file_uri
@@ -80,6 +79,7 @@ from parsecraft.ir.models import (
     StructuredChunk,
     utcnow,
 )
+from parsecraft.ir.signals import proxy_signal
 
 #: Output projection: pandoc's GitHub-flavoured Markdown (deterministic).
 _OUTPUT_FORMAT = "gfm"
@@ -171,16 +171,7 @@ class PandocBackend:
         return AnalysisResult(
             source_hash=hashlib.sha256(data).hexdigest(),
             page_count=1,
-            signals=[
-                PageSignal(
-                    page_number=1,
-                    has_native_text=bool(data),
-                    text_chars=len(data),
-                    image_count=0,
-                    blank=not data,
-                    replacement_char_ratio=None,
-                )
-            ],
+            signals=[proxy_signal(1, len(data))],
         )
 
     def _extracts_images(self) -> bool:

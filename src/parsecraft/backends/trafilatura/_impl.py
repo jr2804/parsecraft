@@ -35,7 +35,8 @@ from parsecraft.backends.protocol import (
 )
 from parsecraft.backends.source import path_from_file_uri
 from parsecraft.backends.trafilatura.trafilatura import DESCRIPTOR, TRAFILATURA_BACKEND_VERSION
-from parsecraft.ir.models import FailureCode, PageResult, PageSignal, PassFailure, PassKind, utcnow
+from parsecraft.ir.models import FailureCode, PageResult, PassFailure, PassKind, utcnow
+from parsecraft.ir.signals import measured_signal
 
 _SUPPORTED = frozenset(DESCRIPTOR.capabilities.supported_formats)
 
@@ -83,15 +84,7 @@ class TrafilaturaBackend:
         return AnalysisResult(
             source_hash=hashlib.sha256(data).hexdigest(),
             page_count=1,
-            signals=[
-                PageSignal(
-                    page_number=1,
-                    has_native_text=bool(stripped),
-                    text_chars=len(text),
-                    image_count=0,
-                    blank=not stripped,
-                )
-            ],
+            signals=[measured_signal(1, text, blank=not stripped)],
         )
 
 
