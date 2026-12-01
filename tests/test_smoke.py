@@ -292,6 +292,7 @@ def test_backends_json_capability_schema_is_exact(monkeypatch: pytest.MonkeyPatc
         "languages",
         "required_engine",
         "format_engines",
+        "last_resort_formats",
         "accepted_options",
     }
 

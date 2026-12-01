@@ -24,6 +24,7 @@ from parsecraft.routing.rules import (
     exclusion,
     extract_hints,
     extraction_tier,
+    format_is_last_resort,
     in_intent_family,
     is_actionable,
     is_ocr,
@@ -56,7 +57,7 @@ def plan_route(
         else DeterministicJudge(
             constraints.preference,
             frozenset(constraints.installed_extras),
-            _source_media_type(constraints.formats),
+            frozenset(constraints.formats),
         )
     )
     eligible, excluded = _partition(backends, constraints)
@@ -114,7 +115,7 @@ def plan_route(
         order = list(active_judge.rank(intent, family, page_context(intent, signal, hints)))
         order = _apply_preference(order, family, intent, constraints)
         _validate_order(order, family, intent, lead_tier_cap, constraints.preferred_backend)
-        candidates = order[: constraints.max_passes]
+        candidates = _candidates(order, family, constraints)
         pages.append(
             PageRoute(
                 page_number=signal.page_number,
@@ -156,14 +157,24 @@ def _partition(
     return eligible, excluded
 
 
-def _source_media_type(formats: set[str]) -> str | None:
-    """The source's media type, when the plan names exactly one.
+def _candidates(order: list[str], family: list[BackendDescriptor], constraints: RoutingConstraints) -> list[str]:
+    """The candidate chain: the capped passes, plus a declared last resort.
 
-    The judge needs it to know whether a backend needs a system binary for
-    THIS source (a format-scoped engine): the same library reads a PDF
-    in-process and renders a DOCX through LibreOffice.
+    ``max_passes`` caps the passes the caller pays for. A backend that claims
+    this source only as a LAST RESORT is the one exception: it never leads, so
+    it costs nothing while the capped passes succeed (the executor stops at
+    the first pass that delivers), and keeping it is what makes "the other
+    candidates failed" a served document instead of a failed one. Without it
+    the caller's pass cap would silently decide that a document nobody could
+    convert is better than one a fallback could have.
     """
-    return next(iter(formats)) if len(formats) == 1 else None
+    kept = order[: constraints.max_passes]
+    by_name = {descriptor.name: descriptor for descriptor in family}
+    for name in order[constraints.max_passes :]:
+        descriptor = by_name[name]
+        if format_is_last_resort(descriptor, constraints.formats):
+            kept.append(name)
+    return kept
 
 
 def _no_eligible_detail(excluded: Sequence[Exclusion]) -> str:

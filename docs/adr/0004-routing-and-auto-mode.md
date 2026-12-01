@@ -377,3 +377,54 @@ a delivered label would re-introduce exactly the pre-bucketing the shape-B
 ruling rejected). A future ruling can add a label at the provider layer
 without touching this contract. Reference value 1000 endorsed by the same
 consult.
+
+## Amendment (2026-12-01): a format may be claimed as a last resort
+
+Decision 6 caps `PageRoute.candidates` at `max_passes`. It now carries one
+exception, and the exception is declared by the backend rather than inferred by
+routing.
+
+**The problem.** A backend can read a format and still be the wrong reader for
+it: a converter's office output is a lossy HTML projection of the document (a
+table with merged cells comes out as a raw `<table>` block), so the format has
+a proper owner — a backend that reads it natively — and the converter is a
+fallback. Deciding that by hand in every routing rule would scatter the
+knowledge; deciding it by *ranking* alone left the outcome to an accident of
+alphabetical order.
+
+**Mechanism.** `BackendCapabilities.last_resort_formats` names the MIME types
+a backend claims only as a last resort. `rules.format_is_last_resort` is the
+one reader. The deterministic judge ranks such a candidate behind every
+candidate that claims the same source format normally (`_sort_key`'s
+`_last_resort` component, placed after deliverability: a backend that cannot
+produce the document on this host outranks one that can). The claim is scoped
+to the format — a backend that reads one format of a source natively and
+another only as a fallback is a normal candidate for that source — and to the
+source's media types, which the planner passes to the judge it builds.
+
+**What it does not change.** Eligibility is untouched: a last-resort claim is a
+statement about the OUTPUT, not about the host, so it never excludes a
+backend. The caller's explicit choice is untouched: naming a backend
+(`--backend`) puts it first whatever it claims, because that is the caller
+choosing. The pass cap is untouched for every candidate but the last resort: a
+declared last-resort candidate stays in the chain even when `max_passes` would
+have dropped it, because it never leads (it costs nothing while the capped
+passes succeed) and because dropping it would let the caller's pass budget
+silently decide that a document nobody could convert is better than one the
+fallback could have served.
+
+**Boundary.** The rule is the DETERMINISTIC judge's. An injected judge carries
+its own ranking policy, and the provider judges are not told the source's
+media types at all, so they cannot rank by format. The planner does not
+re-rank a judge's verdict to enforce the claim: a planner-level demotion can
+turn a legal order into an illegal one (the tier cap and the OCR-lead guard
+would then see an order the judge never returned), which is the failure the
+earlier planner-level demotion of the engine-gated backends already produced.
+Covering the provider seam would mean teaching it the source's formats and
+restating the rule in its instructions — a separate, deliberate step.
+
+**Consequence.** The office formats have one owner each and a declared
+fallback: `liteparse` reads them through LibreOffice, `docling` reads them
+natively, and `pandoc` — whose output for a DOCX is a projection — serves only
+where nothing else can, where the caller asks for it, and where the native
+readers failed.

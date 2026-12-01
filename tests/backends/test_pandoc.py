@@ -16,6 +16,7 @@ from parsecraft.backends.errors import BackendError
 from parsecraft.backends.pandoc.pandoc import (
     DESCRIPTOR,
     PANDOC_FORMATS,
+    PANDOC_LAST_RESORT_FORMATS,
     PANDOC_READERS,
     factory,
 )
@@ -47,6 +48,22 @@ def test_descriptor_declares_exactly_the_verified_formats() -> None:
     assert capabilities.required_engine == "pandoc"
     assert capabilities.gpu_requirement == 0.0
     assert capabilities.model_asset is None
+
+
+def test_the_office_format_is_a_last_resort_claim() -> None:
+    """Pandoc reads a DOCX, but its output for one is a lossy projection.
+
+    The claim is what keeps it from leading while a backend that reads the
+    format natively is eligible — and what lets it stay for the host that has
+    neither, the caller who names it, and the document whose native readers
+    all failed.
+    """
+    capabilities = DESCRIPTOR.capabilities
+    assert set(capabilities.last_resort_formats) == set(PANDOC_LAST_RESORT_FORMATS)
+    assert capabilities.last_resort_formats == ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"]
+    # The formats pandoc is the RIGHT reader for are not fallback claims.
+    assert "text/html" not in capabilities.last_resort_formats
+    assert "application/epub+zip" not in capabilities.last_resort_formats
 
 
 # ── light factory: typed boundary errors ───────────────────────────────────

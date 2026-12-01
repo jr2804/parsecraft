@@ -11,9 +11,13 @@ also read are NOT its role any more: ``liteparse`` reads them natively (and
 office output is a lossy HTML projection — a DOCX table with merged cells
 comes out as a raw ``<table>`` block, which is the "complete garbage" a
 reader sees. So the office formats leave this list except ``docx``, which
-stays as the LAST RESORT: a host with neither LibreOffice nor the extras can
-still convert a DOCX here, and only then (routing keeps an engine-gated
-backend behind the in-process readers — see ``routing/rules.format_engine``).
+stays as a **LAST RESORT** claim (:data:`PANDOC_LAST_RESORT_FORMATS`): a host
+with neither LibreOffice nor the extras can still convert a DOCX here, a
+caller who names this backend explicitly gets it, and a document whose native
+readers all failed is still served. It never leads while another candidate
+covers the format — routing reads the claim per format
+(``routing/rules.format_is_last_resort``), the same way it reads the
+per-format engine need.
 
 ``supported_formats`` lists only inputs verified against a **real pandoc
 3.11 binary** on 2026-09-28 (generate + round-trip, ``pandoc --version``):
@@ -52,6 +56,14 @@ PANDOC_FORMATS: tuple[str, ...] = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 )
 
+#: The formats pandoc claims ONLY as a last resort. Its DOCX output is a lossy
+#: HTML projection of the document (a table with merged cells comes out as a
+#: raw ``<table>`` block), so a backend that reads the format natively owns it:
+#: pandoc never leads while another candidate covers the format. It still
+#: serves a host with neither LibreOffice nor the extras, a caller who names
+#: it explicitly, and a document whose native readers all failed.
+PANDOC_LAST_RESORT_FORMATS: tuple[str, ...] = ("application/vnd.openxmlformats-officedocument.wordprocessingml.document",)
+
 #: MIME → pandoc reader name (only verified readers; see docstring).
 PANDOC_READERS: dict[str, str] = {
     "text/html": "html",
@@ -82,6 +94,9 @@ CAPABILITIES = BackendCapabilities(
     # The binary is NOT a pip dependency (ADR-0005 d2), so the engine gate —
     # not an extra — is what keeps pandoc eligible only where it is installed.
     required_engine="pandoc",
+    # The office format is a LAST-RESORT claim: pandoc's own output for it is
+    # a lossy projection, so it never leads while a native reader covers it.
+    last_resort_formats=list(PANDOC_LAST_RESORT_FORMATS),
     # One option of ours: the offline state is the pipeline's key, not a
     # caller option (pc-23b).
     accepted_options=PANDOC_OPTION_KEYS,

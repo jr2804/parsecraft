@@ -58,7 +58,10 @@ a `DocumentResult` with `TraceEntry` records — no silent drops.
   vs `BACKEND_ERROR`), reported `PassFailure`s (preserved verbatim in the
   trace), or the page-number check. Every attempt emits one `PassAttempt`
   AND `TraceEntry` (`status` ↔ `failure` bijective; `pass_kind` NATIVE for
-  native intent, VISUAL for OCR; `settings={"intent": ...}`).
+  native intent, VISUAL for OCR; `settings={"intent": ...}`). A candidate
+  that declared the source format a LAST RESORT stays in the chain even when
+  the pass cap would have dropped it (the rule lives in routing): the
+  executor reaches it only after the candidates ahead of it failed.
 - Exhaustion is loud, not silent, on two levels: `winner=None`, every page of
   the group gets a `WARNING` diagnostic `pipeline-all-passes-failed` (the
   per-page record), and when **no** page of the document produced a block the

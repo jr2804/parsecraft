@@ -17,7 +17,8 @@ HTML projection — a DOCX table with merged cells comes out as a raw
 ## Ownership
 
 - `pandoc.py` — light factory, `PANDOC_FORMATS`, `PANDOC_READERS`
-  (MIME → pandoc reader), `DESCRIPTOR`; entry point
+  (MIME → pandoc reader), `PANDOC_LAST_RESORT_FORMATS` (the DOCX fallback
+  claim), `DESCRIPTOR`; entry point
   `parsecraft.backends.pandoc.pandoc:factory`.
 - `_impl.py` — heavy implementation (`pypandoc` top-level import; loaded via
   `importlib` only at instantiation).
@@ -29,12 +30,14 @@ HTML projection — a DOCX table with merged cells comes out as a raw
   `docx`/`epub` round-trips were checked against pandoc 3.11 (2026-09-28).
   `ods`/`odp` are unsupported by pandoc and deliberately absent.
   Re-verify against the binary before extending `PANDOC_FORMATS`.
-- **`.docx` is the LAST RESORT, not a role.** It stays declared so a host with
-  neither LibreOffice nor the extras can still convert a DOCX here — and only
-  then: a backend that needs a system binary for the source is ranked among
-  the parsers, never over one that reads the format in-process (see
-  `routing/AGENTS.md`), so with `docling` or `liteparse` eligible, pandoc is
-  third. `.epub` stays because no other backend claims it.
+- **`.docx` is a LAST-RESORT claim, not a role** (pc-8be). It stays
+  declared so a host with neither LibreOffice nor the extras can still convert
+  a DOCX here, so a caller who names this backend gets it, and so a document
+  whose native readers all failed is still served — and only then: the claim
+  (`capabilities.last_resort_formats`) keeps pandoc behind every candidate
+  that covers the format, and the fallback chain reaches it only after those
+  candidates failed (see `routing/AGENTS.md`). `.epub` stays because no other
+  backend claims it.
 - **The media pandoc names is extracted (pc-5ps).** Pandoc writes an image
   reference into its output and the payload only when `--extract-media` is
   given — without it the output points at files that do not exist.

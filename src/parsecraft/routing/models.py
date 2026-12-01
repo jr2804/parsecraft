@@ -116,6 +116,11 @@ class RoutingConstraints(BaseModel):
     #: here stays eligible when ``offline`` is set — offline means "do not
     #: download", literally.
     cached_assets: frozenset[str] = Field(default_factory=frozenset)
+    #: How many passes a page may try: ``candidates[0]`` is the pass-1 route and
+    #: the rest are ordered fallbacks. A candidate that declared the source
+    #: format a last resort is exempt (it never leads, and dropping it would
+    #: let the budget decide that an unconvertible document is better than one
+    #: the fallback could serve) — see ADR-0004's 2026-12-01 amendment.
     max_passes: int = Field(default=1, ge=1)
     allow_ocr: bool = True
     offline: bool = True
@@ -151,7 +156,11 @@ class PageRoute(BaseModel):
     """One page's plan: ordered candidate passes and the chosen reason.
 
     ``candidates`` is capped at ``constraints.max_passes``; the first entry
-    is the pass-1 route and any later entries are fallback passes.
+    is the pass-1 route and any later entries are fallback passes. One
+    exception: a candidate that declared the source format a last resort
+    stays in the chain even when the cap would have dropped it (it never
+    leads, so it costs nothing while a capped pass succeeds, and it is the
+    only way "the candidates ahead of it failed" is served at all).
     """
 
     page_number: int = Field(ge=1)

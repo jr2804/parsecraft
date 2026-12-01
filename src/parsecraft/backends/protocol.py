@@ -183,6 +183,15 @@ class BackendCapabilities(BaseModel):
     #: Routing compares the engine name against the host's probed engines and
     #: special-cases no backend name (ADR-0008 decision 13).
     format_engines: dict[str, str] = Field(default_factory=dict)
+    #: The formats this backend claims ONLY as a last resort, keyed by MIME
+    #: media type. A last-resort claim is a statement about the OUTPUT, not
+    #: about the host: the backend can read the format, but what it produces
+    #: is a projection of it — a converter whose office output is a lossy HTML
+    #: rendering of a format another backend reads natively. Such a backend
+    #: never LEADS while another candidate covers the same format; it serves
+    #: when nothing else can, when the caller names it explicitly, and when
+    #: the candidates ahead of it failed.
+    last_resort_formats: list[str] = Field(default_factory=list)
     #: The constructor option keys this backend accepts through
     #: ``BackendConfig.options``. ``None`` (the default) means the backend does
     #: not declare its option surface — the permissive mode a third-party

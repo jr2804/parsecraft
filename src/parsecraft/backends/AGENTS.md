@@ -33,6 +33,15 @@ registration + Python entry points) without editing this package.
   public PROJECTION of that table joined with the descriptors; they are never a
   second table, and their `pipeline`/`environment` imports are function-local
   because both packages import `parsecraft.backends`.
+- **A format may be claimed as a last resort** (`capabilities.last_resort_formats`,
+  pc-8be): the backend can read the format, but what it produces for it is a
+  projection of the real thing, so the format has a proper owner. The claim is
+  a statement about the OUTPUT, never about the host — it excludes nothing.
+  Routing reads it per format (`routing.rules.format_is_last_resort`): the
+  claim never lets the backend lead while another candidate covers the same
+  format, and it does not stop the caller's explicit choice. The per-format
+  twin of `capabilities.format_engines` (an engine NEED) and of
+  `required_engine` (an engine need for every format).
 - Discovery is lazy and never raises: at most one metadata scan per registry
   instance; a broken plugin is recorded in `registry.load_errors`, and
   callers (CLI) MUST surface those — silent omission is a bug.

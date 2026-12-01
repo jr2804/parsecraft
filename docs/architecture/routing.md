@@ -217,7 +217,7 @@ code-owned at plan time and may be set per call.
 | `formats` | `set[str]` | empty | Source formats the plan must serve; a candidate must cover all of them. Empty means no restriction |
 | `installed_extras` | `set[str]` | empty | Extra names present in the environment |
 | `vram_budget_gb` | `float` | `0.0` | VRAM ceiling (`ge=0`) |
-| `max_passes` | `int` | `1` | Caps `len(PageRoute.candidates)` (`ge=1`) |
+| `max_passes` | `int` | `1` | Caps `len(PageRoute.candidates)` (`ge=1`); a candidate that declared the source format a last resort stays in the chain regardless |
 | `allow_ocr` | `bool` | `True` | When false, OCR **harnesses** are ineligible; a parser that OCRs internally (`ocr_capable`) stays eligible |
 | `offline` | `bool` | `True` | When true, model-asset backends are ineligible |
 | `language` | `str` or `None` | `None` | Requested BCP-47 document language; `None` places no language restriction |
@@ -259,7 +259,7 @@ provider module.
 | `RoutingPlan` | `pages` | `list[PageRoute]` | Ascending by `page_number`, at least one |
 | `PageRoute` | `page_number` | `int` | Page (`ge=1`) |
 | `PageRoute` | `intent` | `Intent` | Classified intent for the page |
-| `PageRoute` | `candidates` | `list[str]` | Judge-ordered, at least one, truncated to `max_passes`; `candidates[0]` is the pass-1 route, the rest are fallbacks |
+| `PageRoute` | `candidates` | `list[str]` | Judge-ordered, at least one, truncated to `max_passes`; `candidates[0]` is the pass-1 route, the rest are fallbacks. A candidate that declared the source format a **last resort** is kept even when the cap would have dropped it |
 | `PageRoute` | `chosen` | `str` | Equal to `candidates[0]` (validated) |
 | `PageRoute` | `reason` | `str` | Deterministic, human-readable justification |
 

@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from parsecraft.backends.protocol import BackendDescriptor
 from parsecraft.ir.models import PageSignal
 from parsecraft.routing.models import Intent, RoutingPreference
-from parsecraft.routing.rules import FeatureHints, format_engine, is_ocr
+from parsecraft.routing.rules import FeatureHints, format_engine, format_is_last_resort, is_ocr
 
 #: Preferred backend per OCR flavor (code-owned naming contract).
 #:
@@ -110,20 +110,29 @@ class DeterministicJudge(RoutingJudge):
     demoted to the extra-backed tier for this host — demoted, never hidden.
     The default empty set is the honest shape for a caller with no host facts:
     every extra-gated convert is then ranked as extra-backed.
+
+    ``formats`` names the source's media types, and it is what the two
+    format-scoped rules hang on: a backend that needs a system binary for
+    THIS source is a parser among parsers, and a backend that claims this
+    source only as a last resort never leads while another candidate covers
+    it. Both are scoped to the format, so the same backend keeps its place for
+    the formats it reads in-process.
     """
 
     def __init__(
         self,
         preference: RoutingPreference = RoutingPreference.BALANCED,
         installed_extras: frozenset[str] = frozenset(),
-        media_type: str | None = None,
+        formats: frozenset[str] = frozenset(),
     ) -> None:
         self._preference = preference
         self._installed_extras = installed_extras
-        #: The source's media type — the one fact a format-scoped engine hangs
-        #: on. ``None`` (the default) means "no source known", and a
-        #: format-scoped engine is then not judged: the historical behaviour.
-        self._media_type = media_type
+        #: The source's media types — the one fact the format-scoped rules
+        #: hang on (an engine needed for THIS format, a claim that is only a
+        #: last resort for THIS format). Empty (the default) means "no source
+        #: known", and the format-scoped rules are then not judged: the
+        #: historical behaviour.
+        self._formats = formats
 
     def cache_identity(self) -> str:
         """Cache-key slice: two preference axes must never share an entry."""
@@ -149,7 +158,7 @@ class DeterministicJudge(RoutingJudge):
                 intent,
                 self._preference,
                 self._installed_extras,
-                self._media_type,
+                self._formats,
             ),
         )
         return [descriptor.name for descriptor in ordered]
@@ -282,8 +291,8 @@ def _sort_key(
     intent: Intent,
     preference: RoutingPreference,
     installed_extras: frozenset[str] = frozenset(),
-    media_type: str | None = None,
-) -> tuple[int, int, float, str]:
+    formats: frozenset[str] = frozenset(),
+) -> tuple[int, int, int, float, str]:
     preferred = PREFERRED_BACKENDS[intent]
     ocr = is_ocr(descriptor)
     if intent is Intent.NATIVE:
@@ -301,7 +310,7 @@ def _sort_key(
             family_rank = 1  # extra-backed for THIS host
         elif descriptor.capabilities.optional_dependency_group is not None:
             family_rank = 1
-        elif _engine_gated(descriptor, media_type):
+        elif _engine_gated(descriptor, formats):
             # A backend that needs a system binary for THIS source is not
             # dependency-free for it: the same library reads a PDF in-process
             # and renders a DOCX through LibreOffice. Such a backend is a
@@ -313,13 +322,34 @@ def _sort_key(
         family_rank = 0 if descriptor.name == preferred else (1 if ocr else 2)
     else:
         family_rank = 0 if ocr else 1
-    return (family_rank, _not_deliverable(descriptor, installed_extras), _strength(descriptor.capabilities.estimated_vram_gb, preference), descriptor.name)
+    return (
+        family_rank,
+        _not_deliverable(descriptor, installed_extras),
+        _last_resort(descriptor, formats),
+        _strength(descriptor.capabilities.estimated_vram_gb, preference),
+        descriptor.name,
+    )
 
 
-def _engine_gated(descriptor: BackendDescriptor, media_type: str | None) -> bool:
+def _engine_gated(descriptor: BackendDescriptor, formats: frozenset[str]) -> bool:
     """Whether this backend needs an external engine to read THIS source."""
-    formats = {media_type} if media_type is not None else set()
     return format_engine(descriptor, formats) is not None
+
+
+def _last_resort(descriptor: BackendDescriptor, formats: frozenset[str]) -> int:
+    """1 when this backend claims the source format only as a last resort.
+
+    A last-resort claim is a statement about the OUTPUT: the backend can read
+    the format, but what it produces is a projection of it. It therefore never
+    leads while another candidate covers the same format — it is a fallback
+    that serves when nothing else can, when the caller names it, and when the
+    candidates ahead of it failed.
+
+    The key places it AFTER deliverability: a backend that can actually
+    produce the document on this host outranks one that cannot, whatever each
+    of them claims about the format.
+    """
+    return 1 if format_is_last_resort(descriptor, formats) else 0
 
 
 def _not_deliverable(descriptor: BackendDescriptor, installed_extras: frozenset[str]) -> int:

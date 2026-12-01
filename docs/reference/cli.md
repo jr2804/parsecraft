@@ -125,7 +125,7 @@ parsecraft convert SOURCE [OPTIONS]
 | `--judge SPEC` | unset | Route with a judge provider (`provider/model`, or `provider:model`; model token verbatim); mutually exclusive with `--backend`, combinable with `--classifier`; may use the network (except `ollama/<model>`, which is local) |
 | `--classifier SPEC` | unset | Fold OCR-need facts from a classifier provider (`provider/model`, or `provider:model`) into the analysis |
 | `--auto` / `--no-auto` | `--auto` | Route automatically; `--no-auto` requires `--backend` |
-| `--max-passes N` | `1` | Fallback passes per page group (`N >= 1`) |
+| `--max-passes N` | `1` | Fallback passes per page group (`N >= 1`). A candidate that declared the source format a **last resort** stays in the chain regardless: it never leads, and it runs only when the candidates ahead of it failed |
 | `--timeout-s SECONDS` | unset | Per-request backend deadline in seconds (bounds each attempt, not the whole run; must be positive) |
 | `--no-ocr` | off | Forbid OCR harnesses; a parser that OCRs internally stays eligible |
 | `--preference AXIS` | `balanced` | Ranking axis inside the eligible family: `speed`, `balanced`, or `quality`. Reachable in auto mode with or without `--judge`; ignored by `--backend`, which already names the lead |

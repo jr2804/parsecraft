@@ -179,8 +179,14 @@ beyond it — no design or code exists for either.
   (`NATIVE`, `OCR_GENERAL`, `OCR_TABLES`, `OCR_VISION`).
 - **Per-page pass list.** Every `PageRoute` carries its own
   `candidates` list capped at `max_passes`, with `chosen = candidates[0]` and a
-  human-readable `reason`. `RoutingPlan.primary` is the
-  most-chosen backend across pages, tie-broken by name.
+  human-readable `reason`. A candidate that declared the source format a
+  **last resort** (`capabilities.last_resort_formats` — a backend that can
+  read a format but whose output for it is a projection of the real thing)
+  stays in the chain even when the cap would have dropped it: it never leads,
+  so it costs nothing while a capped pass succeeds, and it is the only way
+  "the candidates ahead of it failed" is served at all.
+  `RoutingPlan.primary` is the most-chosen backend across pages, tie-broken
+  by name.
 - **Code-owned eligibility.** Installed extras, VRAM budget, format coverage,
   `allow_ocr`, offline, language, and the intent family are filtered before any
   judge runs; a judge only re-ranks and can never widen the set — an
@@ -435,7 +441,7 @@ deterministic rule table plus, where configured, a judge spec.
 
 | Knob | Where | Effect |
 | --- | --- | --- |
-| `--max-passes N` (default `1`) | `convert`, `inspect`, `benchmark` | caps `PageRoute.candidates`: `1` = no fallback pass, `N` = up to `N-1` ordered fallbacks per page |
+| `--max-passes N` (default `1`) | `convert`, `inspect`, `benchmark` | caps `PageRoute.candidates`: `1` = no fallback pass, `N` = up to `N-1` ordered fallbacks per page. A candidate that declared the source format a **last resort** is exempt: it stays in the chain and runs only when the candidates ahead of it failed |
 | `--no-ocr` | `convert`, `inspect`, `benchmark` | `allow_ocr=False`: OCR intents degrade to native where the page still has native text, otherwise `NoEligibleBackendError` |
 | `--preference speed\|balanced\|quality` (default `balanced`) | `convert` | ranking axis *inside* the eligible family: `speed`/`balanced` take the smallest declared VRAM first, `quality` the largest; reaches the planner's own judge through `RoutingConstraints.preference` and a resolved System One judge through its Choice question |
 | `--backend NAME` / `--no-auto` | `convert` | non-auto lead: `NAME` first on every eligible page; `--no-auto` without `--backend` exits with code 2 |

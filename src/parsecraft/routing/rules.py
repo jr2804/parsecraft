@@ -210,6 +210,30 @@ def _exclusion(descriptor: BackendDescriptor, reason: EligibilityReason, detail:
     return Exclusion(backend=descriptor.name, reason=reason, detail=detail)
 
 
+def format_is_last_resort(descriptor: BackendDescriptor, formats: Collection[str] | None) -> bool:
+    """Whether this backend claims these formats only as a last resort.
+
+    The per-format twin of the engine need, and the one reader of
+    :attr:`~parsecraft.backends.protocol.BackendCapabilities.last_resort_formats`:
+    a backend may claim a format and still declare that what it produces for
+    that format is a projection of the real thing. The claim is then a
+    fallback, not a candidacy: the backend never leads while another candidate
+    covers the same format, it serves when nothing else can, and it takes over
+    when the candidates ahead of it failed.
+
+    EVERY source format must be a last-resort claim: a backend that reads one
+    format of a source natively and another only as a fallback is a normal
+    candidate for that source — the fallback applies to the format, not to the
+    backend.
+    """
+    if not formats:
+        return False
+    claims = descriptor.capabilities.last_resort_formats
+    if not claims:
+        return False
+    return all(media_type in claims for media_type in formats)
+
+
 def extraction_tier(descriptor: BackendDescriptor) -> int:
     """A backend's extraction tier: how much modelling stands behind its extraction.
 

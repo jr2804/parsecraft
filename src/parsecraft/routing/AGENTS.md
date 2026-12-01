@@ -67,12 +67,37 @@ identical plan.
   for it** (the judge's NATIVE tier): such a backend is ranked among the
   parsers, never over one that reads the format in-process. It is a
   FORMAT-scoped rule — the same library keeps the native tier for a PDF it
-  reads without a binary. The judge needs the source's media type for it,
-  which the planner passes in (`DeterministicJudge(..., media_type=...)`).
+  reads without a binary. The judge needs the source's media types for it,
+  which the planner passes in (`DeterministicJudge(..., formats=...)`).
   A backend whose `convert_extra` is absent on this host is likewise never
   the lead while a deliverable candidate is there: it cannot produce the
   document at all (its import boundary is missing), so it is demoted behind
   the candidates that can — demoted, never hidden.
+- **A format may be claimed as a LAST RESORT** (pc-8be,
+  `capabilities.last_resort_formats`): the backend can read the format, but
+  what it produces for it is a projection of the real thing, so the format has
+  a proper owner. `rules.format_is_last_resort` is the one reader, and the
+  deterministic judge's `_last_resort` component ranks such a candidate
+  behind every candidate that claims the same source format normally — after
+  deliverability, so a backend that cannot produce the document on this host
+  never outranks one that can. The claim is scoped to the FORMAT: a backend
+  that reads one format of a source natively and another only as a fallback is
+  a normal candidate for that source. It changes no eligibility, and the
+  caller's explicit choice (`preferred_backend`) still puts the backend first
+  — naming it is the caller choosing, not the judge ranking. **Boundary:** the
+  rule is the DETERMINISTIC judge's; an injected judge carries its own ranking
+  policy, and the provider judges are not told the source's media types at
+  all, so they cannot rank by format. The planner never re-ranks a judge's
+  verdict to enforce it (a planner-level demotion can turn a legal order into
+  an illegal one — the tier-cap and OCR-lead guards would then see an order
+  the judge never returned).
+- **The pass cap keeps the declared last resort** (pc-8be): `max_passes` caps
+  the passes the caller pays for, and a candidate that declared the source
+  format a last resort stays in the chain anyway. It never leads, so it costs
+  nothing while a capped pass succeeds (the executor stops at the first pass
+  that delivers), and dropping it would let the caller's pass budget decide
+  that a document nobody could convert is better than one the fallback could
+  have served. ADR-0004's 2026-12-01 amendment records the exception.
 - **A dropped candidate is recorded, not just absent** (pc-mv0):
   `rules.exclusion(descriptor, constraints)` returns the reason the code-owned
   constraints refused a candidate (one `EligibilityReason` per rule, in

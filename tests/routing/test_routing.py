@@ -47,6 +47,7 @@ from parsecraft.routing.rules import (
     extract_hints,
     extraction_tier,
     format_engine,
+    format_is_last_resort,
     in_intent_family,
     is_actionable,
     is_hard_eligible,
@@ -1824,6 +1825,130 @@ def test_the_no_eligible_message_names_the_remedy() -> None:
     assert "docling" in detail
 
 
+# ── the last-resort claim (pc-8be: pandoc's DOCX) ─────────────────────────────
+
+
+def test_a_last_resort_claim_never_leads_while_another_candidate_covers_the_format() -> None:
+    """A backend may claim a format and still say its output is a projection.
+
+    Pandoc reads a DOCX, but what it produces for one is a lossy HTML
+    rendering — so the claim is a fallback: it never leads while a backend
+    that reads the format natively is eligible.
+    """
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("docling", (office,), group="docling"),
+        make_desc("liteparse", (office,), format_engines={office: "libreoffice"}),
+        make_desc("pandoc", (office,), required_engine="pandoc", last_resort_formats=[office]),
+    ]
+    constraints = full_constraints(formats={office}, engines={"pandoc", "libreoffice"}, installed_extras={"docling"})
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "docling"
+    assert plan.pages[0].candidates == ["docling", "liteparse", "pandoc"]
+
+
+def test_a_last_resort_claim_serves_when_nothing_else_can() -> None:
+    """Nothing else covers the format: the fallback is the only answer."""
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("liteparse", (office,), format_engines={office: "libreoffice"}),
+        make_desc("pandoc", (office,), required_engine="pandoc", last_resort_formats=[office]),
+    ]
+    # No LibreOffice, so the native reader is gone and only the fallback is left.
+    constraints = full_constraints(formats={office}, engines={"pandoc"}, installed_extras=set())
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "pandoc"
+    assert plan.pages[0].candidates == ["pandoc"]
+
+
+def test_naming_the_last_resort_backend_puts_it_first() -> None:
+    """The caller's explicit choice outranks the fallback claim."""
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("docling", (office,), group="docling"),
+        make_desc("pandoc", (office,), required_engine="pandoc", last_resort_formats=[office]),
+    ]
+    constraints = full_constraints(
+        formats={office},
+        engines={"pandoc"},
+        installed_extras={"docling"},
+        preferred_backend="pandoc",
+    )
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].chosen == "pandoc"
+    assert plan.pages[0].candidates[0] == "pandoc"
+
+
+def test_the_last_resort_candidate_survives_the_pass_cap() -> None:
+    """The fallback stays in the chain, or "the others failed" fails the document.
+
+    The pass cap is the caller's budget for the passes that may RUN; the
+    fallback never runs while one of them succeeds, so keeping it costs
+    nothing and is the only way a failed document is still served.
+    """
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        make_desc("docling", (office,), group="docling"),
+        make_desc("liteparse", (office,), format_engines={office: "libreoffice"}),
+        make_desc("pandoc", (office,), required_engine="pandoc", last_resort_formats=[office]),
+    ]
+    constraints = full_constraints(
+        formats={office},
+        engines={"pandoc", "libreoffice"},
+        installed_extras={"docling"},
+        max_passes=1,
+    )
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].candidates == ["docling", "pandoc"]
+    assert plan.pages[0].chosen == "docling"
+
+
+def test_a_last_resort_claim_is_scoped_to_its_own_format() -> None:
+    """The claim belongs to the format, not to the backend.
+
+    A backend that reads HTML natively and a DOCX only as a fallback is a
+    normal candidate for an HTML source.
+    """
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptor = make_desc("pandoc", (office, "text/html"), required_engine="pandoc", last_resort_formats=[office])
+
+    assert format_is_last_resort(descriptor, {office}) is True
+    assert format_is_last_resort(descriptor, {"text/html"}) is False
+    assert format_is_last_resort(descriptor, {office, "text/html"}) is False
+    assert format_is_last_resort(descriptor, set()) is False
+    assert format_is_last_resort(descriptor, None) is False
+
+
+def test_a_backend_without_the_claim_is_never_a_last_resort() -> None:
+    """The rule reads the declaration; it never infers one from the name."""
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptor = make_desc("pandoc", (office,), required_engine="pandoc")
+    assert format_is_last_resort(descriptor, {office}) is False
+
+
+def test_a_last_resort_claim_does_not_demote_a_backend_that_cannot_deliver() -> None:
+    """Deliverability outranks the claim: a fallback beats a candidate that cannot run.
+
+    A backend whose convert extra is absent on this host cannot produce the
+    document at all, so it is demoted behind even the fallback.
+    """
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptors = [
+        # The group is installed, so the backend is eligible — but its convert
+        # extra is not, so it cannot produce the document on this host.
+        make_desc("docling", (office,), group="docling", convert_extra="docling-convert"),
+        make_desc("pandoc", (office,), required_engine="pandoc", last_resort_formats=[office]),
+    ]
+    constraints = full_constraints(formats={office}, engines={"pandoc"}, installed_extras={"docling"})
+
+    plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+    assert plan.pages[0].candidates == ["pandoc", "docling"]
+
+
 def make_analysis(signals: list[PageSignal], page_count: int, codes: tuple[str, ...] = ()) -> AnalysisResult:
     diagnostics = [Diagnostic(level=DiagnosticLevel.INFO, code=code, message=f"synthetic hint {code}") for code in codes]
     return AnalysisResult(source_hash="0" * 64, page_count=page_count, signals=signals, diagnostics=diagnostics)
@@ -1867,6 +1992,7 @@ def make_desc(
     convert_extra: str | None = None,
     ocr_capable: bool = False,
     format_engines: dict[str, str] | None = None,
+    last_resort_formats: list[str] | None = None,
 ) -> BackendDescriptor:
     asset = (
         ModelAssetDescriptor(
@@ -1891,5 +2017,6 @@ def make_desc(
             convert_extra=convert_extra,
             ocr_capable=ocr_capable,
             format_engines=format_engines or {},
+            last_resort_formats=last_resort_formats or [],
         ),
     )

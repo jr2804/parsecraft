@@ -121,7 +121,7 @@ text-layer scan (`pdf-inspector` ships in the base install).
 | Flag | Effect |
 | ---- | ------ |
 | `--no-ocr` | forbid OCR backends, wherever a spec or judge would send a page |
-| `--max-passes N` | how many candidates per page are tried before the page fails |
+| `--max-passes N` | how many candidates per page are tried before the page fails (a candidate that declared the source format a last resort stays in the chain and runs only after the ones ahead of it failed) |
 | `--cache` / `--no-cache` | reuse the content-addressed conversion cache (the key includes the judge identity) |
 | `--verbose` | keep third-party library output (progress bars, tokenizer and generation advisories); by default it is suppressed, never our own messages |
 
