@@ -129,9 +129,31 @@ def test_descriptor_declares_only_verified_formats_and_stays_cpu_only() -> None:
     assert descriptor.version == liteparse_module.LITEPARSE_BACKEND_VERSION
     assert descriptor is liteparse_module.factory.descriptor
     capabilities = descriptor.capabilities
-    # Verified against liteparse 2.14.7 — Office needs LibreOffice (undeclared),
-    # `.html` is rejected upstream (undeclared):
-    assert capabilities.supported_formats == ["application/pdf", "image/jpeg", "image/png", "image/tiff"]
+    # Verified against liteparse 2.14.7 (PDF + images) and, on 2026-12-01, a
+    # real LibreOffice 26.2.7.3 (the office formats). `.html` and `.epub` are
+    # rejected upstream (undeclared):
+    assert capabilities.supported_formats == [
+        "application/pdf",
+        "image/jpeg",
+        "image/png",
+        "image/tiff",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.oasis.opendocument.text",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/rtf",
+    ]
+    # The office formats are rendered through LibreOffice; the PDF and image
+    # paths need nothing beyond the library, so the engine is declared PER
+    # FORMAT and never for the whole backend:
+    assert capabilities.format_engines == {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "libreoffice",
+        "application/vnd.oasis.opendocument.text": "libreoffice",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation": "libreoffice",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "libreoffice",
+        "application/rtf": "libreoffice",
+    }
+    assert capabilities.required_engine is None
     assert capabilities.gpu_requirement == 0.0
     assert capabilities.estimated_vram_gb is None
     # Base dependency (pc-s7g): no group to install, no extra to cross.
@@ -140,6 +162,24 @@ def test_descriptor_declares_only_verified_formats_and_stays_cpu_only() -> None:
     assert capabilities.model_asset is None
     assert capabilities.supports_page_ranges is True
     assert capabilities.supports_multi_page is True
+
+
+def test_the_libreoffice_discovery_mirrors_the_backend_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The probe must find the launcher LiteParse itself would run.
+
+    PATH first (that is where LiteParse looks), then the macOS application
+    bundle and the Windows install root it also knows. A probe that looked
+    somewhere else would admit a backend whose own lookup fails.
+    """
+    monkeypatch.setattr(liteparse_module.shutil, "which", lambda _name: "/usr/bin/soffice")
+    assert liteparse_module.find_libreoffice_cmd() == "/usr/bin/soffice"
+
+    monkeypatch.setattr(liteparse_module.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(liteparse_module.Path, "is_file", lambda _self: True)
+    assert liteparse_module.find_libreoffice_cmd() == liteparse_module.LIBREOFFICE_FALLBACKS[0]
+
+    monkeypatch.setattr(liteparse_module.Path, "is_file", lambda _self: False)
+    assert liteparse_module.find_libreoffice_cmd() is None
 
 
 def test_entry_point_module_is_registry_ready() -> None:

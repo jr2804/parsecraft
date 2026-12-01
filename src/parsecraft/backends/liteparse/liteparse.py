@@ -4,14 +4,21 @@ Discovery imports this module, never ``liteparse`` itself; the heavy impl
 loads through :func:`importlib.import_module` at instantiation.
 
 ``supported_formats`` lists only inputs verified against liteparse 2.14.7 on
-2026-09-27: PDF and PNG/JPEG/TIFF parse; Office/ODF need a system LibreOffice
-(unverified here, deliberately undeclared) and ``.html`` is rejected by
+2026-09-27: PDF and PNG/JPEG/TIFF parse. The office formats join them with a
+2026-12-01 re-verification (a real LibreOffice 26.2.7.3 rendering each of
+them): LiteParse converts a non-PDF office document to PDF with LibreOffice
+and parses the PDF. That path needs the system LibreOffice, so those formats
+declare it per format (:data:`LITEPARSE_FORMAT_ENGINES`) and routing drops
+the backend for them on a host without it — the backend reads PDFs in-process
+and must stay eligible there. ``.html`` and ``.epub`` are rejected by
 liteparse itself (``unsupported file format``).
 """
 
 from __future__ import annotations
 
 import importlib
+import shutil
+from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from parsecraft.backends.errors import BackendError
@@ -25,19 +32,55 @@ from parsecraft.backends.protocol import (
 #: Backend version (adapter code, not the upstream parser).
 LITEPARSE_BACKEND_VERSION = "0.1.0"
 
-#: Verified MIME inputs (liteparse 2.14.7): PDF + PNG/JPEG/TIFF images.
+#: External engine the office formats need: LiteParse renders them to PDF with
+#: LibreOffice before it parses anything. The name is generic on purpose —
+#: routing compares it against the host's probed engines and special-cases no
+#: backend name (ADR-0008 decision 13).
+LIBREOFFICE_ENGINE = "libreoffice"
+
+#: Where LiteParse itself looks for the launcher, in the order its native
+#: module uses: ``soffice`` on PATH, the macOS application bundle, the Windows
+#: install root. The probe's discovery MUST mirror this list, or the gate would
+#: admit a backend whose own lookup fails (a false positive routes a page into
+#: a pass that can only fail).
+LIBREOFFICE_FALLBACKS: tuple[str, ...] = (
+    "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+    "/Applications/LibreOffice.app/Contents/MacOS/libreoffice",
+    "C:\\Program Files\\Libreoffice\\program\\soffice.exe",
+)
+
+#: Verified MIME inputs (liteparse 2.14.7): PDF + PNG/JPEG/TIFF images, plus
+#: the office formats re-verified against a real LibreOffice on 2026-12-01.
 LITEPARSE_FORMATS: tuple[str, ...] = (
     "application/pdf",
     "image/jpeg",
     "image/png",
     "image/tiff",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.oasis.opendocument.text",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/rtf",
 )
+
+#: The formats LiteParse reaches through LibreOffice, and the engine they need.
+#: A format-scoped engine, not a backend-level one: the same library reads a
+#: PDF in-process and needs nothing but the Python dependency.
+LITEPARSE_FORMAT_ENGINES: dict[str, str] = {
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": LIBREOFFICE_ENGINE,
+    "application/vnd.oasis.opendocument.text": LIBREOFFICE_ENGINE,
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": LIBREOFFICE_ENGINE,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": LIBREOFFICE_ENGINE,
+    "application/rtf": LIBREOFFICE_ENGINE,
+}
 
 #: LiteParse constructor keywords a caller may set through ``BackendConfig.options``
 #: (``--backend-option extract_vector_graphics=true`` and friends). Only these are
 #: forwarded: the rest of the constructor surface is not ours to expose.
 #: ``extract_images`` is the one that changes the OUTPUT: it switches on the
-#: figure surface (pc-usi) — off by default, so nothing changes silently.
+#: figure surface (pc-usi) — ON by default, because a document whose images are
+#: dropped without saying so reads complete and is not (pc-a14). A caller turns
+#: it off explicitly, and the adapter then says the images are missing.
 #: The table lives HERE, in the light module, because it is also the
 #: DECLARATION: the registry checks a caller's keys against it before the
 #: backend is built (pc-23b), and the adapter reads the same names.
@@ -62,6 +105,9 @@ CAPABILITIES = BackendCapabilities(
     convert_extra=None,  # ...so conversion crosses no extra boundary either
     model_asset=None,  # local library — no model weights to pin
     delegated_analysis=True,  # analyze() is liteparse's own inspection
+    # The office formats are rendered by LibreOffice before they are parsed;
+    # the PDF and image paths need nothing beyond the library.
+    format_engines=dict(LITEPARSE_FORMAT_ENGINES),
     accepted_options=LITEPARSE_OPTION_KEYS,
 )
 
@@ -99,3 +145,21 @@ class LiteparseFactory:
 
 
 factory = LiteparseFactory()
+
+
+def find_libreoffice_cmd() -> str | None:
+    """The LibreOffice launcher LiteParse itself would run, or ``None``.
+
+    It mirrors LiteParse's own lookup order (PATH first, then the macOS
+    application bundle and the Windows install root), because the gate and the
+    backend must agree on what "installed" means: a probe that looked
+    somewhere else would report an engine the backend cannot run (a false
+    positive routes a page into a pass that can only fail).
+    """
+    found = shutil.which("soffice")
+    if found is not None:
+        return found
+    for candidate in LIBREOFFICE_FALLBACKS:
+        if Path(candidate).is_file():
+            return candidate
+    return None

@@ -3,6 +3,13 @@
 Document conversion via the LiteParse library — cheap text-layer analyse and
 per-page paged convert. Pure-Python extras (no AGPL/GPL, no GPU).
 
+**The office path of a base install.** LiteParse renders a non-PDF office
+document to PDF with LibreOffice and parses the PDF, so `.docx`, `.odt`,
+`.pptx`, `.xlsx` and `.rtf` convert on a stock install. That path needs the
+system LibreOffice, and the need is declared **per format**
+(`LITEPARSE_FORMAT_ENGINES`): the same library reads a PDF in-process, so the
+PDF and image paths must stay eligible on a host without LibreOffice.
+
 ## Local Contracts
 
 - **Format options flow through `BackendConfig.options`.** The CLI maps
@@ -11,6 +18,13 @@ per-page paged convert. Pure-Python extras (no AGPL/GPL, no GPU).
   `extract_blocks`, `extract_images`, `image_mode`, `keep_headers_footers`,
   `preserve_small_text` (forwarded to the LiteParse constructor; everything
   else is not ours to expose).
+- **The office formats need LibreOffice, and only they.** The engine is
+  declared per format (`capabilities.format_engines`), so routing drops this
+  backend for an office document on a host without LibreOffice and keeps it
+  for a PDF. The engine name is generic (`libreoffice`), and the host lookup
+  mirrors LiteParse's own — PATH first (`soffice`), then the macOS
+  application bundle and the Windows install root — so the gate and the
+  backend cannot disagree about what "installed" means.
 - **The option table is the DECLARATION** (pc-23b):
   `LITEPARSE_OPTION_KEYS` lives in the LIGHT module (`liteparse.py`) and is
   both the accepted set the registry checks against and the list the adapter
@@ -30,8 +44,11 @@ per-page paged convert. Pure-Python extras (no AGPL/GPL, no GPU).
   page, and only when the caller sets `extract_images`. Each image becomes
   one `ExtractedAsset` (payload as a `data:` URI, sha256 of the decoded
   bytes, the viewport rect as the bbox) plus one `FIGURE` chunk linked by
-  `metadata["asset_id"]` — the shape `docling` and `mineru` emit. The option
-  is off by default, so an existing conversion is unchanged.
+  `metadata["asset_id"]` — the shape `docling` and `mineru` emit. It is ON by
+  default (pc-a14): a document whose images are dropped without saying so
+  reads complete and is not. A caller who switches it off gets the page's
+  `images-not-extracted` `WARNING` diagnostic — the images the engine
+  counted but did not deliver are named, never dropped silently.
 - **Frames.** LiteParse reports the viewport frame: top-left origin, 72 DPI —
   which IS the IR's raster top-left frame, so the bbox is the rect as-is (no
   flip, unlike `docling`'s BOTTOMLEFT provenance). A figure's place in the
