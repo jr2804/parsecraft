@@ -115,7 +115,16 @@ class _ValueModel(BaseModel):
 
 
 class BBox(_ValueModel):
-    """Axis-aligned bounding box in source coordinates (points)."""
+    """Axis-aligned bounding box in source coordinates (points).
+
+    The FRAME is part of the value, not a detail of the producer: points
+    (1/72 inch) with a **top-left origin** — the raster frame every backend
+    converts into. ``docling``'s BOTTOMLEFT provenance is flipped into it;
+    ``liteparse``'s viewport rect and ``mineru``'s page points already are
+    it. A backend with no geometry emits no bbox at all (the OCR family
+    rasterizes a page and reads it; the office backends read a document's
+    structure, not its page).
+    """
 
     x0: float
     y0: float
@@ -199,7 +208,15 @@ class StructuredChunk(BaseModel):
 
 
 class DetectedRegion(BaseModel):
-    """A region detected on a page (layout signal, not yet content)."""
+    """A region detected on a page (layout signal, not yet content).
+
+    RESERVED: no shipped backend emits one yet — every backend maps what it
+    detects straight onto typed chunks, so the layout signal and the content
+    are the same thing here. The surface stays because a backend that
+    DETECTS regions (a layout model that reports boxes before it reads
+    them) has a place to put them, and because a consumer that finds the
+    field empty is not broken by it.
+    """
 
     id: str = Field(min_length=1)
     kind: RegionKind

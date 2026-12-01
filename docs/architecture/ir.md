@@ -31,8 +31,8 @@ breaking schema changes.
 | `DocumentMetadata` | Source URI, `sha256` source hash, format, page count, versions, timestamp |
 | `PageResult` | One page: blocks in reading order, detected regions, assets, diagnostics, and the `backend` whose output it carries |
 | `StructuredChunk` | One typed content unit: `kind`, `content`, `page_number`, `reading_order`, `metadata` |
-| `DetectedRegion` | A layout region (text, table, formula, figure, header, footer) |
-| `ExtractedAsset` | An extracted image, LaTeX source, CSV, or other asset with optional `sha256` |
+| `DetectedRegion` | A layout region (text, table, formula, figure, header, footer) — **reserved**: no shipped backend emits one yet |
+| `ExtractedAsset` | An extracted image, LaTeX source, CSV, or other asset with optional `sha256`. Its `bbox` is in the IR's frame: **points (1/72 inch), top-left origin** |
 | `Diagnostic` | A recorded, non-fatal observation with a `level` and `code` |
 | `PassFailure` | Typed failure record: code, pass kind, page range, backend, budget, elapsed, detail |
 | `TraceEntry` | One recorded pass: kind, backend, status, page range, elapsed, settings, failure |

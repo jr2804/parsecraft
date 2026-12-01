@@ -519,6 +519,26 @@ def test_detected_region_and_asset_validate_fields() -> None:
         ExtractedAsset(id="a1", kind=AssetKind.IMAGE, media_type="image/png", uri="")
 
 
+def test_the_bbox_contract_states_its_frame() -> None:
+    """The frame is part of the value, so the IR says which frame it is.
+
+    A bbox is points with a top-left origin. Three backends emit one and all
+    three convert into that frame (docling flips its BOTTOMLEFT provenance
+    into it); a fourth that emitted a different frame would make the field
+    ambiguous for every consumer, so the statement is pinned here rather
+    than left to a reader of the docstring.
+    """
+    doc = BBox.__doc__ or ""
+    assert "top-left" in doc.lower()
+    assert "point" in doc.lower()
+
+
+def test_the_region_surface_is_declared_as_reserved() -> None:
+    """``DetectedRegion`` is a promise no backend keeps yet, so it says so."""
+    doc = DetectedRegion.__doc__ or ""
+    assert "reserved" in doc.lower()
+
+
 def test_rows_validate_only_on_table_chunks() -> None:
     chunk = _row_chunk()
     assert chunk.rows == (("a", "b"),)

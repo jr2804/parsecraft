@@ -54,6 +54,17 @@ from them.
   different backends. It is `None` when no pass produced the page.
 - Projection must stay deterministic and dependency-free: same
   `DocumentResult` → byte-identical Markdown.
+- **A bbox carries its FRAME, and the frame is stated here**: points
+  (1/72 inch) with a TOP-LEFT origin — the raster frame every backend
+  converts into (`docling` flips its BOTTOMLEFT provenance into it,
+  `liteparse`'s viewport rect and `mineru`'s page points already are it).
+  A backend with no geometry emits no bbox: the OCR family rasterizes and
+  reads, and the office backends read a document's structure, not its page.
+- **`DetectedRegion` is RESERVED**: the layout signal a backend that
+  DETECTS regions would carry. No shipped backend emits one — every
+  backend maps what it detects straight onto typed chunks — so the field is
+  empty in every result today, and a consumer that finds it empty is not
+  broken by it.
 - **A signal is built by ONE of two builders** (`ir.signals`), so a reader
   does not have to know which analyzer produced a number to know what it
   says: `measured_signal` for an analyzer that HAS the page's text
