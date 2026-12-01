@@ -42,6 +42,14 @@ registration + Python entry points) without editing this package.
   format, and it does not stop the caller's explicit choice. The per-format
   twin of `capabilities.format_engines` (an engine NEED) and of
   `required_engine` (an engine need for every format).
+- **A format may have a PREFERRED reader** (`routing.rules.PREFERRED_BACKENDS_BY_FORMAT`):
+  the backend that reads the format natively — in process, with no system
+  binary and no model weights — leads the chain for it while it is installed.
+  This is a POLICY of this project (like the intent table), not a claim a
+  backend makes about itself, and it is a RANKING fact: the backend is dropped
+  when its extra is absent, and the caller's explicit choice (`--backend X`)
+  still wins. The per-format twin of `PREFERRED_BACKENDS` (an intent's
+  preferred reader).
 - Discovery is lazy and never raises: at most one metadata scan per registry
   instance; a broken plugin is recorded in `registry.load_errors`, and
   callers (CLI) MUST surface those — silent omission is a bug.
@@ -125,6 +133,8 @@ distribution, entry point declared in its own `pyproject.toml`).
 
 - `native/AGENTS.md` — in-package native family (no optional extra)
 - `docling/AGENTS.md` — `docling` extra: light/heavy split, structured table rows
+- `word/AGENTS.md` — `word` extra: the light office-native path (no system
+  binary, no models); one page per document section
 - `trafilatura/AGENTS.md` — `web` extra: asset-free readability extraction, typed Markdown projection
 - `pandoc/AGENTS.md` — engine-gated: system binary, single logical page
 - `pdf_inspector/AGENTS.md` — core dependency: PDF-only, page-index mapping

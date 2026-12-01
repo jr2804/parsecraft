@@ -2,7 +2,7 @@
 description = "Install development dependencies"
 # Light extras only: heavy extras (ocr-*, vllm) must never be installed by
 # `mise dev`/CI. Add new *light* extras to this list explicitly.
-run = "uv sync -U --dev --all-groups --extra web"
+run = "uv sync -U --dev --all-groups --extra web --extra word"
 
 [tasks.release-check]
 description = "Refuse a dev push to main whose head commit lacks the [skip release] marker"

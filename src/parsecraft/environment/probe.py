@@ -49,6 +49,7 @@ EXTRA_IMPORTS: dict[str, tuple[str, ...]] = {
     "pymupdf": ("pymupdf",),
     "vllm": ("vllm",),
     "web": ("httpx", "trafilatura"),
+    "word": ("undoc",),
 }
 
 #: Extra name -> the environment variable that DECLARES it, for an extra no import

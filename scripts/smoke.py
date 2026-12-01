@@ -8,9 +8,11 @@ exactly on top of the untested seam. This script converts a real PDF through the
 real engines for every opt-in path, so an interface mismatch fails here instead
 of in a consumer's conversion.
 
-Runs offline, needs only base-install engines (native family + liteparse), and
-takes seconds. Invoked by ``mise run smoke``; the release workflow is expected to
-run it (or the human to) before a deliberate release.
+Runs offline, needs only base-install engines (the native family + liteparse)
+and, for the office-native path, the light ``word`` extra — the case is
+skipped when that extra is absent, because a missing extra is not a defect of
+the path. Takes seconds. Invoked by ``mise run smoke``; the release workflow is
+expected to run it (or the human to) before a deliberate release.
 
 Usage: ``uv run scripts/smoke.py [--verbose]``
 """
@@ -22,7 +24,9 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
+from importlib.util import find_spec
 from pathlib import Path
+import docx
 
 ROOT = Path(__file__).resolve().parent.parent
 _TIMEOUT_S = 180
@@ -48,7 +52,8 @@ def main(argv: list[str]) -> int:
         pdf.write_bytes(_build_pdf())
         figure = work / "figure.pdf"
         figure.write_bytes(_build_figure_pdf())
-        cases = _cases(pdf, figure)
+        docx = _build_docx(work)
+        cases = _cases(pdf, figure, docx)
         print(f"smoke: real PDF {pdf.stat().st_size} bytes, {len(cases)} paths\n")
 
         failures: list[str] = []
@@ -80,6 +85,25 @@ def main(argv: list[str]) -> int:
         return 1
     print("\nsmoke passed: every opt-in path ran against the real engines")
     return 0
+
+
+def _build_docx(work: Path) -> Path | None:
+    """A real Word document for the office-native path, or ``None``.
+
+    Built with python-docx (a dev-group dependency): a hand-assembled OOXML
+    package is not a document any engine reads, so the generator stays the
+    artifact. ``None`` when the dev group is not installed — the case is then
+    skipped rather than faked.
+    """
+    try:
+        pass
+    except ImportError:
+        return None
+    document = docx.Document()
+    document.add_heading("Smoke heading", level=1)
+    document.add_paragraph("A real paragraph for the office-native path.")
+    document.save(work / "smoke.docx")
+    return work / "smoke.docx"
 
 
 def _build_pdf() -> bytes:
@@ -148,8 +172,8 @@ def _build_figure_pdf() -> bytes:
     return bytes(out)
 
 
-def _cases(pdf: Path, figure: Path) -> list[_Case]:
-    return [
+def _cases(pdf: Path, figure: Path, docx: Path | None) -> list[_Case]:
+    cases = [
         _Case("default (native family)", (str(pdf),), "the base path every consumer uses"),
         _Case(
             "liteparse",
@@ -178,6 +202,18 @@ def _cases(pdf: Path, figure: Path) -> list[_Case]:
             "an invalid option value is rejected loudly, never silently ignored",
         ),
     ]
+    if docx is not None and find_spec("undoc") is not None:
+        # The engine is an EXTRA: without it the case has no engine to run
+        # against, and a missing extra is not a defect of this path.
+        cases.append(
+            _Case(
+                "word (office-native)",
+                (str(docx), "--backend", "word"),
+                "the office-native path: a real Word document through the real engine",
+                ("heading=1", "paragraph=1"),
+            )
+        )
+    return cases
 
 
 def _run(args: tuple[str, ...], output_file: Path) -> tuple[int, str]:

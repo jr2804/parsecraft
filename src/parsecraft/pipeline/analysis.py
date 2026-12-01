@@ -59,6 +59,7 @@ MEDIA_TYPES: dict[str, str] = {
     ".odt": "application/vnd.oasis.opendocument.text",
     ".pdf": "application/pdf",
     ".png": "image/png",
+    ".ppt": "application/vnd.ms-powerpoint",
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ".py": "text/plain",
     ".rst": "text/plain",
@@ -71,6 +72,7 @@ MEDIA_TYPES: dict[str, str] = {
     ".toml": "text/plain",
     ".tsv": "text/tab-separated-values",
     ".txt": "text/plain",
+    ".xls": "application/vnd.ms-excel",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 
