@@ -12,7 +12,9 @@ LibreOffice:
   forms (``.doc``, ``.xls``, ``.ppt``), including Word 97-2003 and the Word
   6/95 era, which the OOXML-only readers cannot open at all;
 - typed structure, not a flat text dump: paragraphs, headings, lists, tables
-  with their merge spans, and the document's images as real assets.
+  with their merge spans, footnotes, and the document's images as real assets
+  — a figure standing where the paragraph that holds it stands, so the IR
+  reads in the document's own order.
 
 It is deliberately the **preferred** reader for these formats when the extra
 is installed (``routing/rules.PREFERRED_BACKENDS_BY_FORMAT``): a native

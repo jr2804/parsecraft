@@ -27,7 +27,12 @@ Design notes:
   page, the byte length as the text length — the engine is not run twice.
 - ``convert()`` parses once and maps the model onto the IR: paragraphs,
   headings, lists, tables (the merge spans in the metadata, the grid in
-  ``rows``), and the images as assets plus figure chunks.
+  ``rows``), notes, and the images as assets plus figure chunks.
+- The page's chunks are in READING ORDER: a figure stands where the paragraph
+  that references it stands, not collected at the end of the page.
+- The engine's item vocabulary is open and this adapter's is closed: an item
+  type the adapter does not model is counted and reported, and its text still
+  reaches the IR — never a failed document.
 - The image surface is ON by default (pc-a14): a document whose images are
   dropped without saying so reads complete and is not. A caller who switches
   it off — or an image the engine holds no payload for — gets the page's
@@ -83,6 +88,17 @@ _FALLBACK_MEDIA_TYPE = "application/octet-stream"
 #: The role of a resource that is another rendition of the same image.
 _ALTERNATE_ROLE = "alternate"
 
+#: Diagnostic code for a page break the one-page-per-section model cannot
+#: represent. The engine reports the break; the IR has no chunk for it,
+#: because a section is a page and a break inside a section changes nothing
+#: about the section's identity. Saying so is better than dropping it.
+PAGE_BREAKS_NOT_PAGINATED_CODE: str = "word-page-breaks-not-paginated"
+
+#: Diagnostic code for a content item whose type this adapter does not model.
+#: The engine's item vocabulary is open; the adapter's is closed, and the gap
+#: is reported rather than turned into a failed document.
+UNMODELLED_CONTENT_CODE: str = "word-unmodelled-content"
+
 
 class _Heading(StrEnum):
     """The outline level the engine reports for a heading paragraph."""
@@ -99,10 +115,22 @@ class _Heading(StrEnum):
 
 
 class _ItemType(StrEnum):
-    """The kind of a content item in the engine's model."""
+    """The kind of a content item in the engine's model.
+
+    The ENGINE's names are an open vocabulary (it grows a type when its parser
+    meets a structure we did not know existed); this adapter's set is the
+    closed one. An item whose type is not modelled here is not a failed
+    document: it is counted and reported, and whatever text it carries still
+    reaches the IR — a real legacy ``.doc`` (TS 26.978) carries ``PageBreak``
+    and ``Note`` items, and a closed enum that rejects them fails the whole
+    conversion.
+    """
 
     PARAGRAPH = "Paragraph"
     TABLE = "Table"
+    PAGE_BREAK = "PageBreak"
+    NOTE = "Note"
+    UNKNOWN = "unknown"
 
 
 class _ListType(StrEnum):
@@ -146,7 +174,6 @@ class _Paragraph(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    type: _ItemType = _ItemType.PARAGRAPH
     runs: list[_Run] = Field(default_factory=list)
     heading: _Heading | None = None
     list_info: _ListInfo | None = None
@@ -175,22 +202,26 @@ class _Row(BaseModel):
 
 
 class _Item(BaseModel):
-    """One content item: a paragraph or a table.
+    """One content item: a paragraph, a table, a page break or a note.
 
-    The two shapes share one model because the engine's model does: a
-    paragraph carries ``runs`` and a table carries ``rows``, and ``type``
-    says which is which.
+    The shapes share one model because the engine's model does: a paragraph
+    carries ``runs``, a table carries ``rows``, a note carries ``content``
+    (its own paragraphs) and a label, and ``type`` says which is which. The
+    type is the ENGINE's own name — an open vocabulary, mapped into
+    :class:`_ItemType` by :func:`_item_type` rather than validated here.
     """
 
     model_config = ConfigDict(extra="ignore")
 
-    type: _ItemType = _ItemType.PARAGRAPH
+    type: str = _ItemType.PARAGRAPH.value
     runs: list[_Run] = Field(default_factory=list)
     heading: _Heading | None = None
     list_info: _ListInfo | None = None
     images: list[_ImageRef] = Field(default_factory=list)
     style_name: str | None = None
     rows: list[_Row] = Field(default_factory=list)
+    content: list[_Paragraph] = Field(default_factory=list)
+    label: str | None = None
 
 
 class _Section(BaseModel):
@@ -361,6 +392,8 @@ class _PageBuilder:
         self.blocks: list[StructuredChunk] = []
         self.assets: list[ExtractedAsset] = []
         self.diagnostics: list[Diagnostic] = []
+        self.page_breaks = 0
+        self.unmodelled: dict[str, int] = {}
         self._order = 0
         self._assets_by_resource: dict[str, str] = {}
 
@@ -408,6 +441,66 @@ class _PageBuilder:
             self._assets_by_resource[resource.resource_id] = asset_id
         self.add(ChunkKind.FIGURE, alt_text or "", {"asset_id": asset_id})
 
+    def note_page_break(self) -> None:
+        """Count a page break — a layout fact the one-page model cannot hold."""
+        self.page_breaks += 1
+
+    def note_unmodelled(self, item_type: str) -> None:
+        """Count a content item whose type this adapter does not model."""
+        self.unmodelled[item_type] = self.unmodelled.get(item_type, 0) + 1
+
+
+class _ImageContext:
+    """The page's images: resolved, extracted, and accounted for.
+
+    Every reference the engine reports is counted, whatever becomes of it —
+    an image the caller switched off, an image the engine holds no payload
+    for, and an image that became an asset — so the page's diagnostics can
+    name exactly what did not arrive.
+    """
+
+    def __init__(self, document: _Document, engine_document: _UndocDocument, *, extract_images: bool) -> None:
+        self._document = document
+        self._engine_document = engine_document
+        self._extract_images = extract_images
+        self.references = 0
+        self.missing = 0
+
+    def emit(self, builder: _PageBuilder, references: list[_ImageRef]) -> None:
+        """Emit the figure chunks for these references, where they stand."""
+        for reference in references:
+            self.references += 1
+            if not self._extract_images:
+                continue
+            resource = _resolve_resource(self._document, reference.resource_id)
+            if resource is None:
+                self.missing += 1
+                continue
+            payload = self._engine_document.get_resource_data(resource.resource_id)
+            if not payload:
+                self.missing += 1
+                continue
+            builder.add_image(resource, payload, reference.alt_text or resource.alt_text)
+
+    def report(self, builder: _PageBuilder) -> None:
+        """Name the images that did not arrive (pc-a14)."""
+        if self.references and not self._extract_images:
+            builder.diagnostics.append(
+                Diagnostic(
+                    level=DiagnosticLevel.WARNING,
+                    code=IMAGES_NOT_EXTRACTED_CODE,
+                    message=f"{self.references} image(s) were not extracted: the caller switched image extraction off",
+                )
+            )
+        if self.missing:
+            builder.diagnostics.append(
+                Diagnostic(
+                    level=DiagnosticLevel.WARNING,
+                    code=IMAGES_NOT_EXTRACTED_CODE,
+                    message=f"{self.missing} of {self.references} image(s) carry no payload the engine could deliver",
+                )
+            )
+
 
 # ── the mapping ────────────────────────────────────────────────────────────
 
@@ -446,23 +539,28 @@ def _section_page(
     *,
     extract_images: bool,
 ) -> PageResult:
-    """One section as one IR page."""
+    """One section as one IR page.
+
+    The page's chunks are in READING ORDER: a figure stands where the
+    paragraph that references it stands, not in a pile at the end of the page.
+    A picture-only paragraph (the common shape in a specification) still
+    gets its figure chunk, because the figure is the paragraph's content.
+    """
     metadata: dict[str, str] = {"backend": DESCRIPTOR.name}
     if section.name:
         metadata["section"] = section.name
     builder = _PageBuilder(number, metadata)
+    images = _ImageContext(document, engine_document, extract_images=extract_images)
     for paragraph in section.header:
-        _add_paragraph(builder, paragraph, ChunkKind.HEADER)
+        _add_paragraph(builder, paragraph, ChunkKind.HEADER, images=images)
     for item in section.content:
-        if item.type is _ItemType.TABLE:
-            _add_table(builder, item)
-        else:
-            _add_paragraph(builder, item, ChunkKind.PARAGRAPH)
+        _add_item(builder, item, images=images)
     for paragraph in section.footer:
-        _add_paragraph(builder, paragraph, ChunkKind.FOOTER)
+        _add_paragraph(builder, paragraph, ChunkKind.FOOTER, images=images)
     for paragraph in section.notes:
-        _add_paragraph(builder, paragraph, ChunkKind.PARAGRAPH, extra_metadata={"role": "notes"})
-    _add_images(builder, section, document, engine_document, extract_images=extract_images)
+        _add_paragraph(builder, paragraph, ChunkKind.PARAGRAPH, extra_metadata={"role": "notes"}, images=images)
+    images.report(builder)
+    _report_layout(builder)
     return PageResult(
         page_number=number,
         blocks=builder.blocks,
@@ -471,13 +569,63 @@ def _section_page(
     )
 
 
+def _add_item(builder: _PageBuilder, item: _Item, *, images: _ImageContext) -> None:
+    """One content item, by the kind the engine reports."""
+    kind = _item_type(item)
+    if kind is _ItemType.TABLE:
+        _add_table(builder, item, images=images)
+    elif kind is _ItemType.NOTE:
+        _add_note(builder, item, images=images)
+    elif kind is _ItemType.PAGE_BREAK:
+        builder.note_page_break()
+    else:
+        # A paragraph, or an item of a type this adapter does not model: the
+        # text it carries belongs in the document either way.
+        _add_paragraph(builder, item, ChunkKind.PARAGRAPH, images=images)
+        if kind is _ItemType.UNKNOWN:
+            builder.note_unmodelled(item.type)
+
+
+def _add_table(builder: _PageBuilder, item: _Item, *, images: _ImageContext) -> None:
+    """One table as one TABLE chunk: the grid in ``rows``, the spans in metadata.
+
+    The pictures the table's cells hold follow the table, where the cells
+    stand.
+    """
+    grid, spans = _table_grid(item)
+    if grid:
+        metadata = {"spans": json.dumps(spans)} if spans else None
+        builder.add(ChunkKind.TABLE, _markdown_table(grid), metadata, grid)
+    images.emit(builder, _table_image_references(item))
+
+
+def _add_note(builder: _PageBuilder, item: _Item, *, images: _ImageContext) -> None:
+    """One note (a footnote or an endnote) as its own paragraphs.
+
+    A note is real text of the document — a specification's footnote carries
+    a condition the reader needs — so it is kept, in place, marked with the
+    role and the marker the engine reports.
+    """
+    metadata: dict[str, str] = {"role": "note"}
+    if item.label:
+        metadata["label"] = item.label
+    for paragraph in item.content:
+        _add_paragraph(builder, paragraph, ChunkKind.PARAGRAPH, extra_metadata=metadata, images=images)
+
+
 def _add_paragraph(
     builder: _PageBuilder,
     paragraph: _Paragraph,
     kind: ChunkKind,
     extra_metadata: dict[str, str] | None = None,
+    *,
+    images: _ImageContext,
 ) -> None:
-    """One paragraph as one chunk (a heading, a list item, or a paragraph)."""
+    """One paragraph as one chunk (a heading, a list item, or a paragraph).
+
+    The paragraph's images follow it, where it stands — an image-only
+    paragraph (a picture with no text of its own) keeps its figure chunk.
+    """
     text = _paragraph_text(paragraph)
     metadata: dict[str, str] = dict(extra_metadata or {})
     if kind is ChunkKind.PARAGRAPH and paragraph.heading is not None:
@@ -487,62 +635,37 @@ def _add_paragraph(
         kind = ChunkKind.LIST
         metadata["list_type"] = "ordered" if paragraph.list_info.list_type is _ListType.NUMBERED else "bullet"
         metadata["level"] = str(paragraph.list_info.level)
-    if not text:
-        return
-    builder.add(kind, text, metadata)
+    if text:
+        builder.add(kind, text, metadata)
+    images.emit(builder, paragraph.images)
 
 
-def _add_table(builder: _PageBuilder, item: _Item) -> None:
-    """One table as one TABLE chunk: the grid in ``rows``, the spans in metadata."""
-    grid, spans = _table_grid(item)
-    if not grid:
-        return
-    metadata = {"spans": json.dumps(spans)} if spans else None
-    builder.add(ChunkKind.TABLE, _markdown_table(grid), metadata, grid)
+def _item_type(item: _Item) -> _ItemType:
+    """The item's kind, or ``UNKNOWN`` for a type this adapter does not model."""
+    try:
+        return _ItemType(item.type)
+    except ValueError:
+        return _ItemType.UNKNOWN
 
 
-def _add_images(
-    builder: _PageBuilder,
-    section: _Section,
-    document: _Document,
-    engine_document: _UndocDocument,
-    *,
-    extract_images: bool,
-) -> None:
-    """The section's images as assets and figure chunks.
-
-    An image the engine holds no payload for is named in the page's
-    ``images-not-extracted`` diagnostic, never dropped silently (pc-a14).
-    """
-    references = _image_references(section)
-    if not references:
-        return
-    if not extract_images:
+def _report_layout(builder: _PageBuilder) -> None:
+    """Name the facts the one-page-per-section model cannot hold."""
+    if builder.page_breaks:
         builder.diagnostics.append(
             Diagnostic(
                 level=DiagnosticLevel.WARNING,
-                code=IMAGES_NOT_EXTRACTED_CODE,
-                message=f"{len(references)} image(s) were not extracted: the caller switched image extraction off",
+                code=PAGE_BREAKS_NOT_PAGINATED_CODE,
+                message=(f"{builder.page_breaks} page break(s) in this section are not represented: the IR models one page per document section"),
             )
         )
-        return
-    missing = 0
-    for reference in references:
-        resource = _resolve_resource(document, reference.resource_id)
-        if resource is None:
-            missing += 1
-            continue
-        payload = engine_document.get_resource_data(resource.resource_id)
-        if not payload:
-            missing += 1
-            continue
-        builder.add_image(resource, payload, reference.alt_text or resource.alt_text)
-    if missing:
+    if builder.unmodelled:
+        named = ", ".join(f"{name!r} x{count}" for name, count in sorted(builder.unmodelled.items()))
+        total = sum(builder.unmodelled.values())
         builder.diagnostics.append(
             Diagnostic(
                 level=DiagnosticLevel.WARNING,
-                code=IMAGES_NOT_EXTRACTED_CODE,
-                message=f"{missing} of {len(references)} image(s) carry no payload the engine could deliver",
+                code=UNMODELLED_CONTENT_CODE,
+                message=(f"{total} content item(s) of a type this adapter does not model ({named}); their text is kept as paragraphs where they have any"),
             )
         )
 
@@ -567,16 +690,13 @@ def _heading_level(heading: _Heading) -> int:
     return int(heading.value[1:])
 
 
-def _image_references(section: _Section) -> list[_ImageRef]:
-    """Every image the section's content references, in reading order."""
+def _table_image_references(item: _Item) -> list[_ImageRef]:
+    """The pictures the table's cells hold, in cell order."""
     references: list[_ImageRef] = []
-    for item in section.content:
-        references.extend(item.images)
-        if item.type is _ItemType.TABLE:
-            for row in item.rows:
-                for cell in row.cells:
-                    for paragraph in cell.content:
-                        references.extend(paragraph.images)
+    for row in item.rows:
+        for cell in row.cells:
+            for paragraph in cell.content:
+                references.extend(paragraph.images)
     return references
 
 

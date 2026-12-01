@@ -33,6 +33,11 @@ _CONFIG = BackendConfig(name="word")
 
 _DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
+#: A one-pixel PNG — the smallest picture a real document can carry.
+_ONE_PIXEL_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000c49444154789c63606060000000040001f61738550000000049454e44ae426082"
+)
+
 
 # ── descriptor: only verified formats ──────────────────────────────────────
 
@@ -145,15 +150,17 @@ def test_convert_maps_the_document_onto_typed_chunks(undoc_stub: dict[str, Any])
     page = result.pages[0]
     assert page.page_number == 1
     kinds = [block.kind for block in page.blocks]
+    # The figure stands where the paragraph that references it stands — after
+    # the table, before the footer — not in a pile at the end of the page.
     assert kinds == [
         ChunkKind.HEADER,
         ChunkKind.HEADING,
         ChunkKind.PARAGRAPH,
         ChunkKind.LIST,
         ChunkKind.TABLE,
+        ChunkKind.FIGURE,
         ChunkKind.FOOTER,
         ChunkKind.PARAGRAPH,
-        ChunkKind.FIGURE,
     ]
     heading = page.blocks[1]
     assert heading.content == "Title"
@@ -163,8 +170,8 @@ def test_convert_maps_the_document_onto_typed_chunks(undoc_stub: dict[str, Any])
     listing = page.blocks[3]
     assert listing.metadata["list_type"] == "bullet"
     assert listing.metadata["level"] == "1"
-    assert page.blocks[5].content == "Page footer"
-    assert page.blocks[6].metadata["role"] == "notes"
+    assert page.blocks[6].content == "Page footer"
+    assert page.blocks[7].metadata["role"] == "notes"
     # the second section is its own page
     assert result.pages[1].page_number == 2
     assert result.pages[1].blocks[0].content == "Second"
@@ -194,10 +201,169 @@ def test_an_image_is_an_asset_and_a_figure(undoc_stub: dict[str, Any]) -> None:
     assert asset.media_type == "image/png"
     assert asset.sha256 == hashlib.sha256(b"\x89PNG pixels").hexdigest()
     assert asset.uri.startswith("data:image/png;base64,")
-    figure = page.blocks[-1]
-    assert figure.kind is ChunkKind.FIGURE
+    figure = next(block for block in page.blocks if block.kind is ChunkKind.FIGURE)
     assert figure.content == "A logo"
     assert figure.metadata["asset_id"] == asset.id
+
+
+def test_a_figure_stands_where_its_paragraph_stands(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A figure is in reading order — not a pile at the end of the page.
+
+    A picture-only paragraph (the common shape in a specification) produces
+    the figure chunk and no text chunk: the picture IS the paragraph.
+    """
+    model = _model()
+    model["sections"][0].pop("header")
+    model["sections"][0].pop("footer")
+    model["sections"][0].pop("notes")
+    model["sections"][0]["content"] = [
+        {"type": "Paragraph", "runs": [{"text": "Before"}]},
+        {"type": "Paragraph", "runs": [], "images": [{"resource_id": "rId1", "alt_text": "A logo"}]},
+        {"type": "Paragraph", "runs": [{"text": "After"}]},
+    ]
+    _install_engine(monkeypatch, model=model)
+    page = factory(_CONFIG).convert(_request()).pages[0]
+    assert [(block.kind, block.content) for block in page.blocks] == [
+        (ChunkKind.PARAGRAPH, "Before"),
+        (ChunkKind.FIGURE, "A logo"),
+        (ChunkKind.PARAGRAPH, "After"),
+    ]
+    assert [block.reading_order for block in page.blocks] == [0, 1, 2]
+
+
+def test_a_header_image_is_extracted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A picture in the running header is a figure like any other."""
+    model = _model()
+    model["sections"][0]["header"] = [{"runs": [{"text": "Running head"}], "images": [{"resource_id": "rId1"}]}]
+    _install_engine(monkeypatch, model=model)
+    page = factory(_CONFIG).convert(_request()).pages[0]
+    kinds = [block.kind for block in page.blocks]
+    assert kinds[:3] == [ChunkKind.HEADER, ChunkKind.FIGURE, ChunkKind.HEADING]
+    # The same picture twice on one page is ONE asset with two figures.
+    assert len(page.assets) == 1
+    assert kinds.count(ChunkKind.FIGURE) == 2
+
+
+def test_a_table_cell_image_follows_the_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A picture inside a cell stands after the table it is in."""
+    model = _model()
+    model["sections"][0].pop("header")
+    model["sections"][0].pop("footer")
+    model["sections"][0].pop("notes")
+    model["sections"][0]["content"] = [
+        {
+            "type": "Table",
+            "rows": [
+                {
+                    "cells": [
+                        {
+                            "content": [
+                                {"runs": [{"text": "Head"}], "images": [{"resource_id": "rId1", "alt_text": "A logo"}]},
+                            ]
+                        },
+                    ],
+                },
+            ],
+        },
+    ]
+    _install_engine(monkeypatch, model=model)
+    page = factory(_CONFIG).convert(_request()).pages[0]
+    assert [block.kind for block in page.blocks] == [ChunkKind.TABLE, ChunkKind.FIGURE]
+
+
+def test_a_page_break_is_counted_and_not_rendered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A page break carries no text — the page says it is not represented.
+
+    The IR models one page per document section, so a break inside a section
+    cannot become a page of its own; it is counted and reported instead of
+    being dropped silently.
+    """
+    model = _model()
+    model["sections"][0].pop("header")
+    model["sections"][0].pop("footer")
+    model["sections"][0].pop("notes")
+    model["sections"][0]["content"] = [
+        {"type": "Paragraph", "runs": [{"text": "Before"}]},
+        {"type": "PageBreak"},
+        {"type": "Paragraph", "runs": [{"text": "After"}]},
+    ]
+    _install_engine(monkeypatch, model=model)
+    page = factory(_CONFIG).convert(_request()).pages[0]
+    assert [block.content for block in page.blocks] == ["Before", "After"]
+    assert [diagnostic.code for diagnostic in page.diagnostics] == ["word-page-breaks-not-paginated"]
+    assert "1 page break(s)" in page.diagnostics[0].message
+
+
+def test_a_note_is_kept_with_its_marker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A footnote is real text of the document: it stays, in place, marked."""
+    model = _model()
+    model["sections"][0].pop("header")
+    model["sections"][0].pop("footer")
+    model["sections"][0].pop("notes")
+    model["sections"][0]["content"] = [
+        {"type": "Paragraph", "runs": [{"text": "Body"}]},
+        {"type": "Note", "label": "1", "content": [{"runs": [{"text": "A condition"}]}]},
+    ]
+    _install_engine(monkeypatch, model=model)
+    page = factory(_CONFIG).convert(_request()).pages[0]
+    assert [block.content for block in page.blocks] == ["Body", "A condition"]
+    note = page.blocks[1]
+    assert note.metadata["role"] == "note"
+    assert note.metadata["label"] == "1"
+
+
+def test_a_note_without_a_marker_is_still_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The marker is what the engine reports; the text is what matters."""
+    model = _model()
+    model["sections"][0].pop("header")
+    model["sections"][0].pop("footer")
+    model["sections"][0].pop("notes")
+    model["sections"][0]["content"] = [
+        {"type": "Note", "content": [{"runs": [{"text": "A condition"}]}]},
+    ]
+    _install_engine(monkeypatch, model=model)
+    page = factory(_CONFIG).convert(_request()).pages[0]
+    note = page.blocks[0]
+    assert note.content == "A condition"
+    assert note.metadata["role"] == "note"
+    assert "label" not in note.metadata
+
+
+def test_an_unmodelled_item_type_keeps_its_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A type this adapter does not model is reported — and it is not a failure.
+
+    The engine's item vocabulary is open and this adapter's is closed; the
+    gap is named in the page's diagnostics, and the text the item carries
+    still reaches the IR.
+    """
+    model = _model()
+    model["sections"][0].pop("header")
+    model["sections"][0].pop("footer")
+    model["sections"][0].pop("notes")
+    model["sections"][0]["content"] = [
+        {"type": "TextBox", "runs": [{"text": "Inside a shape"}]},
+    ]
+    _install_engine(monkeypatch, model=model)
+    result = factory(_CONFIG).convert(_request())
+    assert result.failures == []
+    page = result.pages[0]
+    assert [block.content for block in page.blocks] == ["Inside a shape"]
+    assert [diagnostic.code for diagnostic in page.diagnostics] == ["word-unmodelled-content"]
+    assert "'TextBox' x1" in page.diagnostics[0].message
+
+
+def test_an_unmodelled_item_without_text_is_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An item the adapter cannot read and that carries nothing is named."""
+    model = _model()
+    model["sections"][0].pop("header")
+    model["sections"][0].pop("footer")
+    model["sections"][0].pop("notes")
+    model["sections"][0]["content"] = [{"type": "Chart", "runs": []}]
+    _install_engine(monkeypatch, model=model)
+    page = factory(_CONFIG).convert(_request()).pages[0]
+    assert page.blocks == []
+    assert [diagnostic.code for diagnostic in page.diagnostics] == ["word-unmodelled-content"]
+    assert "'Chart' x1" in page.diagnostics[0].message
 
 
 def test_an_alternate_rendition_resolves_to_the_image_it_stands_for(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -553,4 +719,44 @@ def test_the_real_engine_reads_a_real_word_document(tmp_path: Path) -> None:
     table_block = next(block for block in page.blocks if block.kind is ChunkKind.TABLE)
     assert table_block.rows is not None
     assert table_block.rows[0] == ("Head", "Value")
+    sys.modules.pop("parsecraft.backends.word._impl", None)
+
+
+def test_the_real_engine_places_a_picture_where_it_stands(tmp_path: Path) -> None:
+    """The live engine, on a real document with a picture in it.
+
+    The figure stands where the paragraph that holds it stands — the
+    property a real specification exposed when every figure was appended to
+    the end of the page instead (pc-7g5).
+    """
+    pytest.importorskip("undoc", reason="the word extra is not installed")
+    docx = pytest.importorskip("docx", reason="the dev group (python-docx) is not installed")
+    picture = tmp_path / "dot.png"
+    picture.write_bytes(_ONE_PIXEL_PNG)
+    document = tmp_path / "live-picture.docx"
+    word_document = docx.Document()
+    word_document.add_paragraph("Before the picture.")
+    word_document.add_picture(str(picture))
+    word_document.add_paragraph("After the picture.")
+    word_document.save(document)
+
+    sys.modules.pop("parsecraft.backends.word._impl", None)
+    backend = factory(_CONFIG)
+    result = backend.convert(
+        ConversionRequest(
+            source=SourceDocument(uri=f"file://{document}", media_type=_DOCX),
+        )
+    )
+    assert result.failures == []
+    page = result.pages[0]
+    kinds = [block.kind for block in page.blocks]
+    contents = [block.content for block in page.blocks]
+    assert kinds.count(ChunkKind.FIGURE) == 1
+    # The figure is BETWEEN the two paragraphs, not after them.
+    figure_at = kinds.index(ChunkKind.FIGURE)
+    assert contents[figure_at - 1] == "Before the picture."
+    assert contents[figure_at + 1] == "After the picture."
+    # The picture's bytes are the asset's payload.
+    assert len(page.assets) == 1
+    assert page.assets[0].sha256 == hashlib.sha256(_ONE_PIXEL_PNG).hexdigest()
     sys.modules.pop("parsecraft.backends.word._impl", None)
