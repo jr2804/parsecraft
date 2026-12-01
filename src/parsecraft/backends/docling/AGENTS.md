@@ -99,7 +99,11 @@ mapping is engine-independent.
   heading and a paragraph (24 chars) and two real legacy spreadsheets as one
   page each with a table — a four-row Chinese province table with a header row
   and three data rows, and a two-table workbook — read natively in Rust and
-  mapped to typed TABLE chunks with their Markdown rows.
+  mapped to typed TABLE chunks with their Markdown rows, **through this
+  backend's own CLI path** (`parsecraft convert --backend docling …`, the
+  trace naming `docling`): that is the bar the capability-claims epic
+  (pc-f7f) sets — the measurement goes through the public path a consumer
+  uses, not only the engine's own API.
   **The measurement ran under CPU emulation** (this host's CPU has no AVX2,
   so the wheel's own instructions are emulated — the engine, the wheel and
   the parse path are the real ones, only the instruction set is not). The

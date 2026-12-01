@@ -21,12 +21,13 @@ marko path serves plain text, so both types route to the dependency-free
 native family instead (``native-markdown`` / ``native-text``). The guard is
 kept unchanged until it is retested against the Rust engine. The legacy binary
 trio's other two members (``.ppt`` / ``.xls``) joined the claim 2026-12-01 on
-real files (docling.rs 2.89.1, measured under CPU emulation - this host has no
-AVX2; the engine, the wheel and the parse path are the real ones): a real
-legacy deck lands as one page with a heading and a paragraph (24 chars), and
-two real legacy spreadsheets land as one page each carrying a table (a
-four-row Chinese province table with a header row and three data rows; a
-two-table workbook) - read natively in Rust, no LibreOffice and no models. The library also registers pptx/xlsx/odt/ods/odp/
+real files (docling.rs 2.89.1, measured through this backend's own CLI path
+under CPU emulation - this host has no AVX2; the engine, the wheel and the
+parse path are the real ones): a real legacy deck lands as one page with a
+heading and a paragraph (24 chars), and two real legacy spreadsheets land as
+one page each carrying a table (a four-row Chinese province table with a
+header row and three data rows; a two-table workbook) - read natively in Rust,
+no LibreOffice and no models. The library also registers pptx/xlsx/odt/ods/odp/
 rtf and image formats, but those stay deliberately undeclared until they are
 verified the same way - the same contract LiteParse follows.
 
