@@ -133,7 +133,8 @@ parsecraft convert SOURCE [OPTIONS]
 | `--json` | off | Emit the IR as JSON instead of the Markdown projection |
 | `--cache` / `--no-cache` | `--no-cache` | Reuse a content-addressed conversion cache |
 | `--output`, `-o PATH` | unset | Write the result to `PATH` (UTF-8) instead of stdout, truncating like `>` redirection; the parent directory must already exist — a missing one exits `2` before any conversion starts |
-| `--assets-dir DIR` | unset | Write the document's **assets** (the figures) as files under `DIR` instead of inlining them; each source document gets its own subdirectory (`DIR/<source stem>/`), and the Markdown projection links the files where the figures stand |
+| `--assets-dir DIR` | unset | Write the document's **assets** (the figures) as files under `DIR` instead of inlining them; each source document gets its own subdirectory (`DIR/<source stem>/`), and the Markdown projection links the files where the figures stand. Implies `--assets-mode files` |
+| `--assets-mode MODE` | `inline` | How the assets are delivered: `inline` keeps the payload in the result (a `data:` URI), `files` writes it to files (needs `--assets-dir`), `none` switches the figure surface off |
 | `--config-file PATH` | unset | Load `PATH` as the project layer instead of `./parsecraft.toml` — the judge model, the judge endpoint, the text-classifier model and the request deadline all read it |
 
 Output is the Markdown projection (`parsecraft.ir.markdown.to_markdown`) or the
@@ -152,17 +153,28 @@ the fetch starts — informational only, no prompt and no flag.
 `data:` URI — the payload, base64-encoded, inside the result. That keeps a
 conversion self-contained (one JSON file carries everything), but it buries
 the pictures: the Markdown projection can only show a figure's alt text, and a
-consumer that wants the picture itself has to decode base64. `--assets-dir DIR`
-writes every inlined payload to a file (`DIR/<source stem>/<asset id>.<ext>`,
-byte-identical — the recorded sha256 still describes the bytes on disk) and
-points the asset at it. The Markdown then renders each figure as an image
-link **where the figure stands**, and the JSON carries the path instead of the
-payload (a 58-figure specification: 1.1 MB of JSON → 407 KB plus the files).
-Without the flag, nothing changes: the assets stay inlined and the projection
-is byte-identical to before. The paths are used as given, so a relative
-`--assets-dir` yields links that resolve against the directory the command
-ran in — pass an absolute path, or one relative to the document's own
-directory, when the Markdown is consumed elsewhere.
+consumer that wants the picture itself has to decode base64.
+
+`--assets-mode` says **how** the assets are delivered, and it is the same
+spelling for every backend:
+
+| Mode | What happens |
+| ---- | ------------ |
+| `inline` (default) | The payload rides along in the result. Nothing changes |
+| `files` | The payload is written to a file (`--assets-dir DIR/<source stem>/<asset id>.<ext>`, byte-identical — the recorded sha256 still describes the bytes on disk) and the asset points at it. The Markdown renders each figure as an image link **where the figure stands**; the JSON carries the path instead of the payload (a 58-figure specification: 1.1 MB of JSON → 407 KB plus the files) |
+| `none` | The figure surface is switched off: the backends that honour the shared `extract_images` knob never extract, and whatever assets reach the IR are dropped with their figures (a figure chunk whose asset is gone would dangle). The pages that held pictures say so with the `images-not-extracted` warning |
+
+`--assets-dir DIR` implies `--assets-mode files`; `--assets-mode files`
+without a directory is a usage error (the mode says what, the directory says
+where). The paths are used as given, so a relative `--assets-dir` yields links
+that resolve against the directory the command ran in — pass an absolute path,
+or one relative to the document's own directory, when the Markdown is
+consumed elsewhere.
+
+The per-backend spelling is `--backend-option extract_images=false`: the same
+knob, named for one backend, and accepted by every backend with a figure
+surface (`word`, `liteparse`, `pandoc`, `docling`, `mineru`) whatever the
+engine behind it calls its own switch.
 
 Supported suffixes come from the public
 `parsecraft.pipeline.MEDIA_TYPES` map: the text family (`.txt`, `.text`, `.md`,
