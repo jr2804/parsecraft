@@ -48,7 +48,12 @@ from parsecraft.pipeline.analysis import (
     media_type_for,
     sniff_text_plain,
 )
-from parsecraft.pipeline.executor import DEGRADED_EMPTY_OUTPUT_CODE, ROUTING_BACKEND_EXCLUDED_CODE, RequestOptions
+from parsecraft.pipeline.executor import (
+    DEGRADED_EMPTY_OUTPUT_CODE,
+    REQUESTED_BACKEND_UNUSED_CODE,
+    ROUTING_BACKEND_EXCLUDED_CODE,
+    RequestOptions,
+)
 from parsecraft.providers._endpoints import override_endpoint, select_judge_spec, select_text_classifier_spec
 from parsecraft.routing import (
     JudgeViolationError,
@@ -157,7 +162,12 @@ def convert_source(
         source = read_unknown_source(path, unknown_error) if unknown_error is not None else read_source(path, media_type)
         registry = default_registry
         try:
-            analyzer = choose_analyzer(registry.list_backends(), media_type, installed_extras=environment.installed_extras)
+            analyzer = choose_analyzer(
+                registry.list_backends(),
+                media_type,
+                installed_extras=environment.installed_extras,
+                engines=environment.engines,
+            )
         except NoAnalyzerError as exc:
             raise ConvertError(str(exc), exit_code=_USAGE_EXIT_CODE) from exc
         try:
@@ -166,6 +176,7 @@ def convert_source(
                 registry,
                 media_type=media_type,
                 installed_extras=environment.installed_extras,
+                engines=environment.engines,
                 classifier=resolved_classifier,
                 offline=environment.offline,
             )
@@ -500,6 +511,21 @@ def warn_excluded_backend_notes(document: DocumentResult) -> None:
     ]
     for diagnostic in excluded:
         typer.echo(f"warning: {diagnostic.message}", err=True)
+
+
+def warn_requested_backend_notes(document: DocumentResult) -> None:
+    """Echo the requested backend that served no page, once, on stderr (pc-ndc).
+
+    ``--backend`` is a preference: the plan serves a page with another backend
+    whenever the named one is not eligible for it. The Markdown projection
+    carries no diagnostics and no backend names, so a reader would take the
+    output for the named backend's work. ``convert --json`` already ships the
+    record (it lives on the IR), and library callers read it there; this is the
+    human channel, the same shape as :func:`warn_excluded_backend_notes`.
+    """
+    for diagnostic in document.diagnostics:
+        if diagnostic.code == REQUESTED_BACKEND_UNUSED_CODE:
+            typer.echo(f"warning: {diagnostic.message}", err=True)
 
 
 def build_constraints(

@@ -23,6 +23,7 @@ from parsecraft.cli.convert import (
     render,
     warn_empty_output_notes,
     warn_excluded_backend_notes,
+    warn_requested_backend_notes,
     warn_text_encoding_notes,
 )
 from parsecraft.cli.errors import CliError
@@ -255,6 +256,7 @@ def convert(
     warn_text_encoding_notes(document)
     warn_empty_output_notes(document)
     warn_excluded_backend_notes(document)
+    warn_requested_backend_notes(document)
     rendered = render(document, as_json=as_json)
     if output is None:
         typer.echo(rendered)

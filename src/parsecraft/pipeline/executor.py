@@ -82,6 +82,13 @@ DEGRADED_EMPTY_OUTPUT_CODE = "degraded-empty-output"
 #: installed for this source), ``INFO`` the merely true ones.
 ROUTING_BACKEND_EXCLUDED_CODE = "routing-backend-excluded"
 
+#: Document-level diagnostic naming the backend the caller ASKED FOR when it
+#: served no page (pc-ndc). A preferred backend is a ranking input, not a
+#: guarantee: the plan serves a page with another backend whenever the named
+#: one is not eligible for it. The pages carry the winner, so the reader can
+#: see WHICH backend answered - but not that the one they named did not.
+REQUESTED_BACKEND_UNUSED_CODE = "requested-backend-unused"
+
 
 class CacheProtocol(Protocol):
     """Injectable conversion-cache seam (see ``parsecraft.cache``)."""
@@ -186,7 +193,7 @@ def execute(
         pages=pages,
         trace=trace,
         quality=_document_quality(plan, pages, trace, registry),
-        diagnostics=_excluded_diagnostics(plan),
+        diagnostics=_document_diagnostics(plan, constraints, pages),
     )
     if cache is not None and key is not None and pipeline_failure(document) is None:
         cache.put(key, document)
@@ -224,6 +231,25 @@ def _document_quality(
     return quality
 
 
+def _document_diagnostics(
+    plan: RoutingPlan,
+    constraints: RoutingConstraints,
+    pages: Sequence[PageResult],
+) -> list[Diagnostic]:
+    """The document-level observations: what the plan refused, and what answered.
+
+    Two facts, one list. The exclusions say which candidates the hard
+    constraints dropped and why; the requested-backend record says that the
+    backend the caller NAMED served no page, which the pages cannot show (they
+    carry the winner, not the absence of the one that was asked for).
+    """
+    diagnostics = _excluded_diagnostics(plan)
+    requested = _requested_backend_diagnostic(plan, constraints, pages)
+    if requested is not None:
+        diagnostics.append(requested)
+    return diagnostics
+
+
 def _excluded_diagnostics(plan: RoutingPlan) -> list[Diagnostic]:
     """The candidates the host could have run but did not, as document records.
 
@@ -247,6 +273,42 @@ def _excluded_diagnostics(plan: RoutingPlan) -> list[Diagnostic]:
         for item in plan.excluded
         if item.actionable
     ]
+
+
+def _requested_backend_diagnostic(
+    plan: RoutingPlan,
+    constraints: RoutingConstraints,
+    pages: Sequence[PageResult],
+) -> Diagnostic | None:
+    """The named backend served nothing - say so, and say who did (pc-ndc).
+
+    A preferred backend is a ranking input, never a guarantee: the plan
+    serves a page with another backend whenever the named one is not eligible
+    for it (a missing extra, an absent engine, a format it does not cover).
+    That is right, but a reader of the Markdown projection cannot tell that the
+    backend they asked for is not the one that answered - the output simply
+    looks like its work. The diagnostic closes that gap: it names the
+    requested backend, repeats the plan's own reason when the plan refused
+    the backend outright, and names the backends that served the document
+    instead.
+    """
+    requested = constraints.preferred_backend
+    if requested is None:
+        return None
+    if any(page.backend == requested for page in pages):
+        return None
+    served = sorted({page.backend for page in pages if page.backend is not None})
+    reason = next((item.detail for item in plan.excluded if item.backend == requested), None)
+    message = f"the requested backend {requested!r} served no page"
+    if reason is not None:
+        message = f"{message}: {reason}"
+    if served:
+        message = f"{message}; {', '.join(served)} served the document instead"
+    return Diagnostic(
+        level=DiagnosticLevel.WARNING,
+        code=REQUESTED_BACKEND_UNUSED_CODE,
+        message=message,
+    )
 
 
 def _total_failure(pages: Sequence[PageResult], trace: Sequence[TraceEntry]) -> PassFailure | None:

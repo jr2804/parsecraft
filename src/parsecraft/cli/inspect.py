@@ -51,8 +51,19 @@ def inspect_source(
     environment = convert.probe_environment()  # a single probe per invocation
     convert.warn_unusable_gpu(environment)
     try:
-        analyzer = choose_analyzer(registry.list_backends(), media_type, installed_extras=environment.installed_extras)
-        analysis = analyze_source(source, registry, media_type=media_type, installed_extras=environment.installed_extras)
+        analyzer = choose_analyzer(
+            registry.list_backends(),
+            media_type,
+            installed_extras=environment.installed_extras,
+            engines=environment.engines,
+        )
+        analysis = analyze_source(
+            source,
+            registry,
+            media_type=media_type,
+            installed_extras=environment.installed_extras,
+            engines=environment.engines,
+        )
     except NoAnalyzerError as exc:
         raise convert.ConvertError(str(exc), exit_code=2) from exc
     except DependencyUnavailableError as exc:
