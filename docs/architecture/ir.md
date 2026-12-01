@@ -103,5 +103,11 @@ Projection rules:
   An empty document renders the empty string.
 - No silent drops: every block of every page appears in the output. This is
   pinned by `test_no_silent_drops_every_content_appears`.
+- A `figure` chunk renders as an **image link** when the page's asset for it
+  points at a FILE (`![alt](path)`), and as the chunk's own text when the
+  asset is INLINED (a `data:` URI — inlining megabytes of base64 into a
+  document helps nobody). Writing the files is a separate step
+  (`ir.assets.materialize_assets`, the CLI's `--assets-dir`), so the
+  projection itself never touches the filesystem.
 - Same input, byte-identical output. `test_projection_is_deterministic_across_calls`
   pins it.

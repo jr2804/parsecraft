@@ -133,6 +133,7 @@ parsecraft convert SOURCE [OPTIONS]
 | `--json` | off | Emit the IR as JSON instead of the Markdown projection |
 | `--cache` / `--no-cache` | `--no-cache` | Reuse a content-addressed conversion cache |
 | `--output`, `-o PATH` | unset | Write the result to `PATH` (UTF-8) instead of stdout, truncating like `>` redirection; the parent directory must already exist — a missing one exits `2` before any conversion starts |
+| `--assets-dir DIR` | unset | Write the document's **assets** (the figures) as files under `DIR` instead of inlining them; each source document gets its own subdirectory (`DIR/<source stem>/`), and the Markdown projection links the files where the figures stand |
 | `--config-file PATH` | unset | Load `PATH` as the project layer instead of `./parsecraft.toml` — the judge model, the judge endpoint, the text-classifier model and the request deadline all read it |
 
 Output is the Markdown projection (`parsecraft.ir.markdown.to_markdown`) or the
@@ -145,7 +146,25 @@ refused: a backend that could have served this source but did not, with the
 reason. Those records are echoed on **stderr** as warnings, so the default
 Markdown run says so too instead of degrading silently. A first-use model download
 prints one `downloading <model> (<size>) into <dir>` line to **stderr** before
-the fetch starts — informational only, no prompt and no flag. Supported suffixes come from the public
+the fetch starts — informational only, no prompt and no flag.
+
+**The figures.** A backend hands the IR its images as assets whose `uri` is a
+`data:` URI — the payload, base64-encoded, inside the result. That keeps a
+conversion self-contained (one JSON file carries everything), but it buries
+the pictures: the Markdown projection can only show a figure's alt text, and a
+consumer that wants the picture itself has to decode base64. `--assets-dir DIR`
+writes every inlined payload to a file (`DIR/<source stem>/<asset id>.<ext>`,
+byte-identical — the recorded sha256 still describes the bytes on disk) and
+points the asset at it. The Markdown then renders each figure as an image
+link **where the figure stands**, and the JSON carries the path instead of the
+payload (a 58-figure specification: 1.1 MB of JSON → 407 KB plus the files).
+Without the flag, nothing changes: the assets stay inlined and the projection
+is byte-identical to before. The paths are used as given, so a relative
+`--assets-dir` yields links that resolve against the directory the command
+ran in — pass an absolute path, or one relative to the document's own
+directory, when the Markdown is consumed elsewhere.
+
+Supported suffixes come from the public
 `parsecraft.pipeline.MEDIA_TYPES` map: the text family (`.txt`, `.text`, `.md`,
 `.markdown`, `.html`, `.htm`, `.rst`, `.tex`, `.log`, `.ini`, `.cfg`, `.toml`,
 `.sh`, `.py`, `.c`, `.cc`, `.cpp`, `.h`, `.hpp`, `.m`), the delimited family (`.csv`, `.tsv`), the office family
