@@ -24,12 +24,15 @@ Design notes:
 - **Media (pc-5ps).** Pandoc NAMES every image it meets in its output and
   writes the payload only when ``--extract-media`` is given: without it the
   output points at files that do not exist. Extraction is therefore ON by
-  default, and each extracted image is inlined into the Markdown as a
-  ``data:`` URI (so the projection is self-contained) and recorded as an
-  ``ExtractedAsset`` (so the JSON surface indexes it). A reference that
-  cannot be extracted — a remote URL, or a local file the engine could not
-  resolve — is reported as an ``images-not-extracted`` diagnostic instead
-  of being silently dropped.
+  default, and each extracted image becomes an ``ExtractedAsset`` (the JSON
+  surface indexes it, payload and all) plus one ``FIGURE`` chunk linking it
+  by ``metadata["asset_id"]`` and carrying its alt text — the shape every
+  other backend emits (pc-8xz). The REFERENCE leaves the text: the payload
+  lives in the asset and nowhere else, so a result does not carry every
+  image twice, and the projection never points at a file that does not
+  exist. A reference that cannot be extracted — a remote URL, or a local
+  file the engine could not resolve — is reported as an
+  ``images-not-extracted`` diagnostic instead of being silently dropped.
 """
 
 from __future__ import annotations
@@ -88,6 +91,17 @@ _OUTPUT_FORMAT = "gfm"
 #: ``](...)``. The target itself carries neither a quote nor a paren.
 _MEDIA_TARGET = re.compile(r"(?P<head>\bsrc\s*=\s*[\"']|\]\()(?P<target>[^\"'\s()]+)(?P<tail>[\"']|\))")
 
+#: A Markdown image reference: ``![alt](target)``. The alt text is what the
+#: figure chunk carries, the way every other backend carries it.
+_MARKDOWN_IMAGE = re.compile(r"!\[(?P<alt>[^\]]*)\]\((?P<target>[^)\s]+)\)")
+
+#: An HTML image reference: the whole ``<img ...>`` tag. Pandoc writes
+#: Markdown, but an HTML source can reach the output unchanged.
+_HTML_IMAGE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+
+#: One HTML attribute of a tag: its quoted or bare value.
+_HTML_ATTRIBUTE = re.compile(r"\b(?P<name>[a-zA-Z-]+)\s*=\s*(?:[\"'](?P<value>[^\"']*)[\"']|(?P<bare>[^\s>]+))")
+
 #: Reference targets that point somewhere else entirely: a remote resource or
 #: an already-inlined payload. They are not "missing" media — the document
 #: links them, it does not carry them.
@@ -132,7 +146,7 @@ class PandocBackend:
         if failure is not None:
             return _result(reference, [], [failure], started)
         try:
-            markdown, assets, missing = _convert_source(request.source, reader, extract_images=self._extracts_images())
+            markdown, assets, alt_texts, missing = _convert_source(request.source, reader, extract_images=self._extracts_images())
         except (OSError, RuntimeError) as exc:
             failure = _failure(
                 request,
@@ -162,7 +176,7 @@ class PandocBackend:
                     ),
                 )
             )
-        return _result(reference, [_page_result(markdown, assets, diagnostics)], [], started)
+        return _result(reference, [_page_result(markdown, assets, alt_texts, diagnostics)], [], started)
 
     @staticmethod
     def analyze(source: SourceDocument) -> AnalysisResult:
@@ -180,7 +194,12 @@ class PandocBackend:
         return bool(coerce_option_value(raw))
 
 
-def _convert_source(source: SourceDocument, reader: str, *, extract_images: bool) -> tuple[str, list[ExtractedAsset], int]:
+def _convert_source(
+    source: SourceDocument,
+    reader: str,
+    *,
+    extract_images: bool,
+) -> tuple[str, list[ExtractedAsset], dict[str, str], int]:
     """Run pandoc and return its Markdown, the assets it carries, the misses.
 
     A source that names a file on disk is handed to pandoc AS THAT FILE, and
@@ -198,9 +217,9 @@ def _convert_source(source: SourceDocument, reader: str, *, extract_images: bool
             extra_args += ["--extract-media", str(media_dir)]
         markdown = pypandoc.convert_file(str(source_path), to=_OUTPUT_FORMAT, format=reader, extra_args=extra_args)
         if not extract_images:
-            return markdown, [], len(_media_targets(markdown))
-        assets, inlined, missing = _inline_media(markdown, media_dir)
-        return inlined, assets, missing
+            return markdown, [], {}, len(_media_targets(markdown))
+        assets, alt_texts, rewritten, missing = _inline_media(markdown, media_dir)
+        return rewritten, assets, alt_texts, missing
 
 
 def _source_path(source: SourceDocument, workdir: Path) -> Path:
@@ -212,19 +231,28 @@ def _source_path(source: SourceDocument, workdir: Path) -> Path:
     return path
 
 
-def _inline_media(markdown: str, media_dir: Path) -> tuple[list[ExtractedAsset], str, int]:
-    """Replace every extracted media reference with its payload.
+def _inline_media(markdown: str, media_dir: Path) -> tuple[list[ExtractedAsset], dict[str, str], str, int]:
+    """Every extracted media reference becomes an ASSET, and the text loses it.
 
-    Returns the assets, the rewritten Markdown, and the number of references
-    that carry no payload (a remote link, or a file pandoc could not
-    resolve). The caller reports the misses: a reference that names an image
-    the output does not carry is exactly the inconsistency this replaces.
+    Returns the assets, the alt text of each asset (by asset id), the
+    rewritten Markdown, and the number of references that carry no payload (a
+    remote link, or a file pandoc could not resolve). The caller reports the
+    misses: a reference that names an image the output does not carry is
+    exactly the inconsistency this replaces.
+
+    The payload lives in the ASSET and nowhere else, and the image's place in
+    the document is a FIGURE chunk linking it — the shape every other backend
+    emits. The text keeps no copy of the payload: a result that carried it
+    twice (once inline, once as an asset) doubled the JSON for every image
+    the document held.
     """
     assets: list[ExtractedAsset] = []
-    payloads: dict[str, str] = {}
+    alt_texts: dict[str, str] = {}
+    removed: list[str] = []
     missing = 0
+    alts = _alt_texts(markdown)
     for target in _media_targets(markdown):
-        if target in payloads or _is_external(target):
+        if target in removed or _is_external(target):
             continue
         path = _resolve_media(target, media_dir)
         if path is None:
@@ -233,20 +261,40 @@ def _inline_media(markdown: str, media_dir: Path) -> tuple[list[ExtractedAsset],
         payload = path.read_bytes()
         media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         uri = f"data:{media_type};base64,{base64.b64encode(payload).decode('ascii')}"
-        payloads[target] = uri
-        assets.append(
-            ExtractedAsset(
-                id=f"pandoc-asset-{len(assets)}",
-                kind=AssetKind.IMAGE,
-                media_type=media_type,
-                uri=uri,
-                sha256=hashlib.sha256(payload).hexdigest(),
-            )
+        asset = ExtractedAsset(
+            id=f"pandoc-asset-{len(assets)}",
+            kind=AssetKind.IMAGE,
+            media_type=media_type,
+            uri=uri,
+            sha256=hashlib.sha256(payload).hexdigest(),
         )
+        assets.append(asset)
+        alt_texts[asset.id] = alts.get(target, "")
+        removed.append(target)
     rewritten = markdown
-    for target, uri in payloads.items():
-        rewritten = rewritten.replace(target, uri)
-    return assets, rewritten, missing
+    for target in removed:
+        rewritten = _without_reference(rewritten, target)
+    return assets, alt_texts, rewritten, missing
+
+
+def _without_reference(markdown: str, target: str) -> str:
+    """The Markdown with one media reference taken out.
+
+    The image becomes a FIGURE chunk, so the text keeps neither the payload
+    nor a link to a file that does not exist.
+    """
+    rewritten = _MARKDOWN_IMAGE.sub("", markdown) if target in _markdown_targets(markdown) else markdown
+    return _HTML_IMAGE.sub("", rewritten) if target in _html_targets(rewritten) else rewritten
+
+
+def _markdown_targets(markdown: str) -> set[str]:
+    """The targets of the Markdown image references."""
+    return {match.group("target") for match in _MARKDOWN_IMAGE.finditer(markdown)}
+
+
+def _html_targets(markdown: str) -> set[str]:
+    """The targets of the HTML image references."""
+    return {target for match in _HTML_IMAGE.finditer(markdown) if (target := _html_attribute(match.group(0), "src"))}
 
 
 def _media_targets(markdown: str) -> list[str]:
@@ -257,6 +305,33 @@ def _media_targets(markdown: str) -> list[str]:
         if target not in seen:
             seen.append(target)
     return seen
+
+
+def _alt_texts(markdown: str) -> dict[str, str]:
+    """The alt text of each media reference, by target.
+
+    Pandoc writes GitHub-flavoured Markdown, so the reference is
+    ``![alt](target)``; an HTML ``<img>`` is read too, because the engine
+    passes HTML through unchanged in some shapes. A reference with no alt
+    text gets none — the figure chunk then carries an empty text, which is
+    what the document says.
+    """
+    alts: dict[str, str] = {}
+    for match in _MARKDOWN_IMAGE.finditer(markdown):
+        alts.setdefault(match.group("target"), match.group("alt"))
+    for match in _HTML_IMAGE.finditer(markdown):
+        target = _html_attribute(match.group(0), "src")
+        if target and target not in alts:
+            alts[target] = _html_attribute(match.group(0), "alt")
+    return alts
+
+
+def _html_attribute(tag: str, name: str) -> str:
+    """One attribute's value of an HTML tag ("" when it has none)."""
+    for match in _HTML_ATTRIBUTE.finditer(tag):
+        if match.group("name").lower() == name.lower():
+            return match.group("value") or match.group("bare") or ""
+    return ""
 
 
 def _is_external(target: str) -> bool:
@@ -309,20 +384,44 @@ def source_bytes(source: SourceDocument) -> bytes:
         raise BackendError(msg) from exc
 
 
-def _page_result(content: str, assets: list[ExtractedAsset], diagnostics: list[Diagnostic]) -> PageResult:
-    """The single converted page: one paragraph chunk, unique id."""
+def _page_result(
+    content: str,
+    assets: list[ExtractedAsset],
+    alt_texts: dict[str, str],
+    diagnostics: list[Diagnostic],
+) -> PageResult:
+    """The single converted page: the text, then one figure chunk per image.
+
+    The figure chunks are the shape every other backend emits — one
+    ``FIGURE`` chunk per asset, linked by ``metadata["asset_id"]``, carrying
+    the image's alt text — so a consumer can tell which image belongs where
+    and open the payload from the asset. Pandoc's own output is one blob of
+    Markdown, so the figures follow the text rather than sitting inside it.
+    """
+    blocks = [
+        StructuredChunk(
+            id="pandoc-p1-b0",
+            kind=ChunkKind.PARAGRAPH,
+            content=content,
+            page_number=1,
+            reading_order=0,
+            metadata={"backend": "pandoc"},
+        )
+    ]
+    for index, asset in enumerate(assets, start=1):
+        blocks.append(
+            StructuredChunk(
+                id=f"pandoc-p1-b{index}",
+                kind=ChunkKind.FIGURE,
+                content=alt_texts.get(asset.id, ""),
+                page_number=1,
+                reading_order=index,
+                metadata={"backend": "pandoc", "asset_id": asset.id},
+            )
+        )
     return PageResult(
         page_number=1,
-        blocks=[
-            StructuredChunk(
-                id="pandoc-p1-b0",
-                kind=ChunkKind.PARAGRAPH,
-                content=content,
-                page_number=1,
-                reading_order=0,
-                metadata={"backend": "pandoc"},
-            )
-        ],
+        blocks=blocks,
         assets=assets,
         diagnostics=diagnostics,
     )

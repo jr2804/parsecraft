@@ -196,8 +196,13 @@ def test_convert_failure_is_typed_when_pandoc_rejects_input(monkeypatch: pytest.
 # ── media: the payloads pandoc names (pc-5ps) ───────────────────────────────
 
 
-def test_an_extracted_image_is_inlined_and_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The image pandoc names comes back as a payload, not as a dangling path."""
+def test_an_extracted_image_is_recorded_and_linked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The image pandoc names comes back as a payload, not as a dangling path.
+
+    The payload lives in the ASSET and nowhere else, and the image's place in
+    the document is a FIGURE chunk linking it — the shape every other backend
+    emits (pc-8xz).
+    """
     payload = b"\x89PNG\r\n\x1a\nfake-pixels"
     monkeypatch.setitem(
         sys.modules,
@@ -209,14 +214,64 @@ def test_an_extracted_image_is_inlined_and_recorded(monkeypatch: pytest.MonkeyPa
     result = backend.convert(make_request())
     assert result.failures == []
     page = result.pages[0]
+    # The text keeps neither the payload nor a link to a file that is not there.
     content = page.blocks[0].content
     assert "__MEDIA__" not in content
-    assert "data:image/png;base64," in content
-    # the payload is also indexed as an asset, so a consumer finds it by hash
+    assert "data:image/png;base64," not in content
+    # The payload is indexed as an asset, so a consumer finds it by hash.
     assert len(page.assets) == 1
     assert page.assets[0].media_type == "image/png"
     assert page.assets[0].sha256 == hashlib.sha256(payload).hexdigest()
+    assert "data:image/png;base64," in page.assets[0].uri
+    # And the figure links the asset, the shape every other backend emits.
+    figure = page.blocks[1]
+    assert figure.kind is ChunkKind.FIGURE
+    assert figure.metadata["asset_id"] == page.assets[0].id
     assert page.diagnostics == []
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+
+
+def test_a_figure_carries_the_images_alt_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The alt text is what the figure chunk carries, as everywhere else."""
+    payload = b"\x89PNG\r\n\x1a\nfake-pixels"
+    monkeypatch.setitem(
+        sys.modules,
+        "pypandoc",
+        make_fake_pypandoc(
+            {},
+            markdown="![A logo](__MEDIA__/logo.png)",
+            media={"logo.png": payload},
+        ),
+    )
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+    backend = factory(_CONFIG)
+    page = backend.convert(make_request()).pages[0]
+    figure = next(block for block in page.blocks if block.kind is ChunkKind.FIGURE)
+    assert figure.content == "A logo"
+    # The reference itself is gone from the text - the figure took its place.
+    assert "logo.png" not in page.blocks[0].content
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+
+
+def test_a_markdown_reference_is_taken_out_of_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Markdown form of the reference goes too - not only the HTML one."""
+    payload = b"\x89PNG\r\n\x1a\nfake-pixels"
+    monkeypatch.setitem(
+        sys.modules,
+        "pypandoc",
+        make_fake_pypandoc(
+            {},
+            markdown="Before\n\n![A logo](__MEDIA__/logo.png)\n\nAfter",
+            media={"logo.png": payload},
+        ),
+    )
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+    backend = factory(_CONFIG)
+    page = backend.convert(make_request()).pages[0]
+    assert "logo.png" not in page.blocks[0].content
+    assert "Before" in page.blocks[0].content
+    assert "After" in page.blocks[0].content
+    assert len(page.assets) == 1
     sys.modules.pop("parsecraft.backends.pandoc._impl", None)
 
 

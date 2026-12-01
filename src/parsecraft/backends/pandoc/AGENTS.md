@@ -41,12 +41,18 @@ HTML projection — a DOCX table with merged cells comes out as a raw
 - **The media pandoc names is extracted (pc-5ps).** Pandoc writes an image
   reference into its output and the payload only when `--extract-media` is
   given — without it the output points at files that do not exist.
-  Extraction is therefore ON by default, each extracted image is inlined into
-  the Markdown as a `data:` URI (the projection is self-contained) and
-  recorded as an `ExtractedAsset` (the JSON surface indexes it). A reference
-  that carries no payload — a remote URL, or a local file the engine could
-  not resolve — is reported as an `images-not-extracted` `WARNING` diagnostic
-  on the page, never as silence (pc-a14).
+  Extraction is therefore ON by default, and each extracted image becomes an
+  `ExtractedAsset` (the JSON surface indexes it, payload and all) plus one
+  `FIGURE` chunk linking it by `metadata["asset_id"]` and carrying the
+  image's alt text — the shape every other backend emits (pc-8xz). The
+  REFERENCE leaves the text: the payload lives in the asset and nowhere
+  else, so a result does not carry every image twice (once inline, once as
+  an asset), and the projection never points at a file that does not exist.
+  A reference that carries no payload — a remote URL, or a local file the
+  engine could not resolve — is reported as an `images-not-extracted`
+  `WARNING` diagnostic on the page, never as silence (pc-a14).
+  Pandoc's own output is one blob of Markdown, so the figure chunks follow
+  the text rather than sitting inside it.
 - **The source is handed to pandoc as the file it is.** A `file://` source is
   passed by path and its directory is pandoc's `--resource-path`, so a
   relative `<img src="logo.png">` resolves ("next to the document"); an
