@@ -2,10 +2,17 @@
 
 ## Purpose
 
-Office/ODF/EPUB/RTF conversion through the system pandoc binary. **No extra
-gates it** — `pypandoc` is core and the descriptor declares no optional
-dependency group; the binary is an engine prerequisite and the GPL-2.0-or-later
-licence decision is the user's (ADR-0005).
+HTML→Markdown conversion through the system pandoc binary. **No extra gates
+it** — `pypandoc` is core and the descriptor declares no optional dependency
+group; the binary is an engine prerequisite and the GPL-2.0-or-later licence
+decision is the user's (ADR-0005).
+
+**Pandoc's role is HTML.** It is the reference HTML→Markdown converter, and
+the office formats it could also read are not its role any more: `liteparse`
+reads them natively (rendered through LibreOffice), `docling` and `openpyxl`
+read the ones they specialise in, and pandoc's own office output is a lossy
+HTML projection — a DOCX table with merged cells comes out as a raw
+`<table>` block, which is what a reader sees as garbage.
 
 ## Ownership
 
@@ -17,10 +24,31 @@ licence decision is the user's (ADR-0005).
 
 ## Local Contracts
 
-- **Declared formats are verified, not guessed:** docx/odt/pptx/rtf/epub
-  round-trips and xlsx reads were checked against a real pandoc 3.11 binary
-  (2026-09-28); `ods`/`odp` are unsupported by pandoc and deliberately
-  absent. Re-verify against the binary before extending `PANDOC_FORMATS`.
+- **Declared formats are verified, not guessed:** `html` was verified against
+  a real pandoc 3.14 binary (2026-12-01) through this backend's own path;
+  `docx`/`epub` round-trips were checked against pandoc 3.11 (2026-09-28).
+  `ods`/`odp` are unsupported by pandoc and deliberately absent.
+  Re-verify against the binary before extending `PANDOC_FORMATS`.
+- **`.docx` is the LAST RESORT, not a role.** It stays declared so a host with
+  neither LibreOffice nor the extras can still convert a DOCX here — and only
+  then: a backend that needs a system binary for the source is ranked among
+  the parsers, never over one that reads the format in-process (see
+  `routing/AGENTS.md`), so with `docling` or `liteparse` eligible, pandoc is
+  third. `.epub` stays because no other backend claims it.
+- **The media pandoc names is extracted (pc-5ps).** Pandoc writes an image
+  reference into its output and the payload only when `--extract-media` is
+  given — without it the output points at files that do not exist.
+  Extraction is therefore ON by default, each extracted image is inlined into
+  the Markdown as a `data:` URI (the projection is self-contained) and
+  recorded as an `ExtractedAsset` (the JSON surface indexes it). A reference
+  that carries no payload — a remote URL, or a local file the engine could
+  not resolve — is reported as an `images-not-extracted` `WARNING` diagnostic
+  on the page, never as silence (pc-a14).
+- **The source is handed to pandoc as the file it is.** A `file://` source is
+  passed by path and its directory is pandoc's `--resource-path`, so a
+  relative `<img src="logo.png">` resolves ("next to the document"); an
+  in-memory source is written to a scratch file, whose references cannot
+  resolve — and are reported as missing.
 - **Single logical page:** `supports_page_ranges`/`supports_multi_page` are
   off; a `page_range` starting beyond page 1 is a typed `INVALID_INPUT`
   record. Cancellation/deadline are checked before the blocking conversion,

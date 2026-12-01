@@ -21,18 +21,40 @@ Design notes:
   the byte length (always ≥ the native-text threshold for a real document,
   so routing stays native and never escalates a text-bearing format to
   OCR). Documented, not silent.
+- **Media (pc-5ps).** Pandoc NAMES every image it meets in its output and
+  writes the payload only when ``--extract-media`` is given: without it the
+  output points at files that do not exist. Extraction is therefore ON by
+  default, and each extracted image is inlined into the Markdown as a
+  ``data:`` URI (so the projection is self-contained) and recorded as an
+  ``ExtractedAsset`` (so the JSON surface indexes it). A reference that
+  cannot be extracted — a remote URL, or a local file the engine could not
+  resolve — is reported as an ``images-not-extracted`` diagnostic instead
+  of being silently dropped.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import mimetypes
+import re
+import tempfile
 from pathlib import Path
 from time import monotonic
 
 import pypandoc
 
 from parsecraft.backends.errors import BackendError
-from parsecraft.backends.pandoc.pandoc import DESCRIPTOR, PANDOC_BACKEND_VERSION, PANDOC_READERS
+from parsecraft.backends.options import (
+    EXTRACT_IMAGES_OPTION,
+    IMAGES_NOT_EXTRACTED_CODE,
+    coerce_option_value,
+)
+from parsecraft.backends.pandoc.pandoc import (
+    DESCRIPTOR,
+    PANDOC_BACKEND_VERSION,
+    PANDOC_READERS,
+)
 from parsecraft.backends.protocol import (
     AnalysisResult,
     BackendConfig,
@@ -45,7 +67,11 @@ from parsecraft.backends.protocol import (
 )
 from parsecraft.backends.source import path_from_file_uri
 from parsecraft.ir.models import (
+    AssetKind,
     ChunkKind,
+    Diagnostic,
+    DiagnosticLevel,
+    ExtractedAsset,
     FailureCode,
     PageRange,
     PageResult,
@@ -57,6 +83,15 @@ from parsecraft.ir.models import (
 
 #: Output projection: pandoc's GitHub-flavoured Markdown (deterministic).
 _OUTPUT_FORMAT = "gfm"
+
+#: A reference target in pandoc's output: an HTML ``src="..."`` or a Markdown
+#: ``](...)``. The target itself carries neither a quote nor a paren.
+_MEDIA_TARGET = re.compile(r"(?P<head>\bsrc\s*=\s*[\"']|\]\()(?P<target>[^\"'\s()]+)(?P<tail>[\"']|\))")
+
+#: Reference targets that point somewhere else entirely: a remote resource or
+#: an already-inlined payload. They are not "missing" media — the document
+#: links them, it does not carry them.
+_EXTERNAL_PREFIXES = ("http://", "https://", "data:", "//", "mailto:", "#")
 
 
 class PandocBackend:
@@ -81,7 +116,7 @@ class PandocBackend:
         if request.cancellation is not None and request.cancellation():
             failure = _failure(request, started, FailureCode.CANCELLED, "cancelled before extraction", page_range=None)
             return _result(reference, [], [failure], started)
-        data = source_bytes(request.source)
+        source_bytes(request.source)  # the source must be readable before it is converted
         media_type = request.source.media_type or ""
         reader = PANDOC_READERS.get(media_type)
         if reader is None:
@@ -97,7 +132,7 @@ class PandocBackend:
         if failure is not None:
             return _result(reference, [], [failure], started)
         try:
-            markdown = pypandoc.convert_text(data, to=_OUTPUT_FORMAT, format=reader)
+            markdown, assets, missing = _convert_source(request.source, reader, extract_images=self._extracts_images())
         except (OSError, RuntimeError) as exc:
             failure = _failure(
                 request,
@@ -116,7 +151,18 @@ class PandocBackend:
                 page_range=PageRange(start=1, end=1),
             )
             return _result(reference, [], [failure], started)
-        return _result(reference, [_page_result(markdown)], [], started)
+        diagnostics = []
+        if missing:
+            diagnostics.append(
+                Diagnostic(
+                    level=DiagnosticLevel.WARNING,
+                    code=IMAGES_NOT_EXTRACTED_CODE,
+                    message=(
+                        f"{missing} image reference(s) in the converted document carry no extracted payload: the source links them instead of embedding them"
+                    ),
+                )
+            )
+        return _result(reference, [_page_result(markdown, assets, diagnostics)], [], started)
 
     @staticmethod
     def analyze(source: SourceDocument) -> AnalysisResult:
@@ -136,6 +182,104 @@ class PandocBackend:
                 )
             ],
         )
+
+    def _extracts_images(self) -> bool:
+        """Whether the media pandoc names is extracted (ON by default, pc-a14)."""
+        raw = self._config.options.get(EXTRACT_IMAGES_OPTION, True)
+        return bool(coerce_option_value(raw))
+
+
+def _convert_source(source: SourceDocument, reader: str, *, extract_images: bool) -> tuple[str, list[ExtractedAsset], int]:
+    """Run pandoc and return its Markdown, the assets it carries, the misses.
+
+    A source that names a file on disk is handed to pandoc AS THAT FILE, and
+    the document's own directory is pandoc's resource path, so the media it
+    references resolve (an HTML page's ``<img src="logo.png">`` means "next to
+    the document"). A source that only exists in memory is written to a scratch
+    file instead — its references cannot resolve, and the missing ones are
+    reported.
+    """
+    with tempfile.TemporaryDirectory(prefix="parsecraft-pandoc-") as workdir:
+        source_path = _source_path(source, Path(workdir))
+        media_dir = Path(workdir) / "media"
+        extra_args = ["--resource-path", str(source_path.parent)]
+        if extract_images:
+            extra_args += ["--extract-media", str(media_dir)]
+        markdown = pypandoc.convert_file(str(source_path), to=_OUTPUT_FORMAT, format=reader, extra_args=extra_args)
+        if not extract_images:
+            return markdown, [], len(_media_targets(markdown))
+        assets, inlined, missing = _inline_media(markdown, media_dir)
+        return inlined, assets, missing
+
+
+def _source_path(source: SourceDocument, workdir: Path) -> Path:
+    """The file pandoc reads: the source's own, or a scratch copy of the bytes."""
+    if source.uri.startswith("file://"):
+        return path_from_file_uri(source.uri)
+    path = workdir / "source"
+    path.write_bytes(source.content or b"")
+    return path
+
+
+def _inline_media(markdown: str, media_dir: Path) -> tuple[list[ExtractedAsset], str, int]:
+    """Replace every extracted media reference with its payload.
+
+    Returns the assets, the rewritten Markdown, and the number of references
+    that carry no payload (a remote link, or a file pandoc could not
+    resolve). The caller reports the misses: a reference that names an image
+    the output does not carry is exactly the inconsistency this replaces.
+    """
+    assets: list[ExtractedAsset] = []
+    payloads: dict[str, str] = {}
+    missing = 0
+    for target in _media_targets(markdown):
+        if target in payloads or _is_external(target):
+            continue
+        path = _resolve_media(target, media_dir)
+        if path is None:
+            missing += 1
+            continue
+        payload = path.read_bytes()
+        media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        uri = f"data:{media_type};base64,{base64.b64encode(payload).decode('ascii')}"
+        payloads[target] = uri
+        assets.append(
+            ExtractedAsset(
+                id=f"pandoc-asset-{len(assets)}",
+                kind=AssetKind.IMAGE,
+                media_type=media_type,
+                uri=uri,
+                sha256=hashlib.sha256(payload).hexdigest(),
+            )
+        )
+    rewritten = markdown
+    for target, uri in payloads.items():
+        rewritten = rewritten.replace(target, uri)
+    return assets, rewritten, missing
+
+
+def _media_targets(markdown: str) -> list[str]:
+    """Every media reference in the output, in order, without duplicates."""
+    seen: list[str] = []
+    for match in _MEDIA_TARGET.finditer(markdown):
+        target = match.group("target")
+        if target not in seen:
+            seen.append(target)
+    return seen
+
+
+def _is_external(target: str) -> bool:
+    """Whether the reference points somewhere other than the document's media."""
+    return target.startswith(_EXTERNAL_PREFIXES)
+
+
+def _resolve_media(target: str, media_dir: Path) -> Path | None:
+    """The extracted file a reference names, or ``None`` when there is none."""
+    candidates = [Path(target), media_dir / Path(target).name, media_dir / "media" / Path(target).name]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def _window_failure(request: ConversionRequest, started: float) -> PassFailure | None:
@@ -174,7 +318,7 @@ def source_bytes(source: SourceDocument) -> bytes:
         raise BackendError(msg) from exc
 
 
-def _page_result(content: str) -> PageResult:
+def _page_result(content: str, assets: list[ExtractedAsset], diagnostics: list[Diagnostic]) -> PageResult:
     """The single converted page: one paragraph chunk, unique id."""
     return PageResult(
         page_number=1,
@@ -188,6 +332,8 @@ def _page_result(content: str) -> PageResult:
                 metadata={"backend": "pandoc"},
             )
         ],
+        assets=assets,
+        diagnostics=diagnostics,
     )
 
 

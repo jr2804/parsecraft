@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import sys
 from collections.abc import Iterator
@@ -115,7 +116,11 @@ def test_convert_single_page_happy_path(pypandoc_stub: dict[str, Any]) -> None:
     # the fake recorded the verified reader mapping
     assert pypandoc_stub["format"] == "docx"
     assert pypandoc_stub["to"] == "gfm"
-    assert pypandoc_stub["src"] == b"PK\x03\x04fake-office-bytes"
+    # the source is written to a file, so pandoc resolves the media it
+    # references relative to the document
+    assert pypandoc_stub["src_bytes"] == b"PK\x03\x04fake-office-bytes"
+    # extraction is on by default: pandoc is asked for the payloads it names
+    assert "--extract-media" in pypandoc_stub["extra_args"]
 
 
 def test_convert_unsupported_media_type_is_typed(pypandoc_stub: dict[str, Any]) -> None:
@@ -153,16 +158,6 @@ def test_convert_timeout_before_conversion(monkeypatch: pytest.MonkeyPatch, pypa
     assert result.failures[0].budget_s == 1.0
 
 
-@pytest.fixture
-def pypandoc_stub(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
-    """Install a fake `pypandoc` and force a fresh heavy-impl import (liteparse pattern)."""
-    records: dict[str, Any] = {}
-    monkeypatch.setitem(sys.modules, "pypandoc", make_fake_pypandoc(records))
-    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
-    yield records
-    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
-
-
 def test_convert_budget_exceeded(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "pypandoc", make_fake_pypandoc({}, markdown="x" * 50))
     sys.modules.pop("parsecraft.backends.pandoc._impl", None)
@@ -181,12 +176,128 @@ def test_convert_failure_is_typed_when_pandoc_rejects_input(monkeypatch: pytest.
     assert "docx zip is corrupt" in result.failures[0].detail
 
 
+# ── media: the payloads pandoc names (pc-5ps) ───────────────────────────────
+
+
+def test_an_extracted_image_is_inlined_and_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The image pandoc names comes back as a payload, not as a dangling path."""
+    payload = b"\x89PNG\r\n\x1a\nfake-pixels"
+    monkeypatch.setitem(
+        sys.modules,
+        "pypandoc",
+        make_fake_pypandoc({}, markdown='<img src="__MEDIA__/logo.png" />', media={"logo.png": payload}),
+    )
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+    backend = factory(_CONFIG)
+    result = backend.convert(make_request())
+    assert result.failures == []
+    page = result.pages[0]
+    content = page.blocks[0].content
+    assert "__MEDIA__" not in content
+    assert "data:image/png;base64," in content
+    # the payload is also indexed as an asset, so a consumer finds it by hash
+    assert len(page.assets) == 1
+    assert page.assets[0].media_type == "image/png"
+    assert page.assets[0].sha256 == hashlib.sha256(payload).hexdigest()
+    assert page.diagnostics == []
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+
+
+def test_extraction_off_leaves_the_reference_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without extraction the output names an image it does not carry — said out loud."""
+    monkeypatch.setitem(
+        sys.modules,
+        "pypandoc",
+        make_fake_pypandoc({}, markdown='<img src="media/image1.png" />'),
+    )
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+    backend = factory(BackendConfig(name="pandoc", options={"extract_images": False}))
+    result = backend.convert(make_request())
+    page = result.pages[0]
+    assert page.assets == []
+    assert "media/image1.png" in page.blocks[0].content
+    assert [diagnostic.code for diagnostic in page.diagnostics] == ["images-not-extracted"]
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+
+
+def test_a_remote_reference_is_not_a_missing_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A document that LINKS an image does not carry it: nothing is missing."""
+    monkeypatch.setitem(
+        sys.modules,
+        "pypandoc",
+        make_fake_pypandoc({}, markdown='<img src="https://example.test/logo.png" />'),
+    )
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+    backend = factory(_CONFIG)
+    result = backend.convert(make_request())
+    page = result.pages[0]
+    assert page.assets == []
+    assert page.diagnostics == []
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+
+
+def test_a_reference_that_resolves_to_nothing_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A reference to a file the engine did not extract is a missing image."""
+    monkeypatch.setitem(
+        sys.modules,
+        "pypandoc",
+        make_fake_pypandoc({}, markdown='<img src="media/absent.png" />'),
+    )
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+    backend = factory(_CONFIG)
+    result = backend.convert(make_request())
+    page = result.pages[0]
+    assert page.assets == []
+    assert [diagnostic.code for diagnostic in page.diagnostics] == ["images-not-extracted"]
+    assert "media/absent.png" in page.blocks[0].content
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+
+
+def test_a_file_source_is_handed_to_pandoc_as_that_file(tmp_path: Path, pypandoc_stub: dict[str, Any]) -> None:
+    """The document's own directory is pandoc's resource path.
+
+    A relative ``<img src="logo.png">`` means "next to the document", so
+    pandoc must read the document where it lies — a scratch copy would lose
+    the directory and the image with it.
+    """
+    source = tmp_path / "page.html"
+    source.write_bytes(b"<html><body>hi</body></html>")
+    backend = factory(_CONFIG)
+    backend.convert(make_request(uri=f"file://{source}", media_type="text/html"))
+    assert pypandoc_stub["src"] == str(source)
+    assert str(tmp_path) in pypandoc_stub["extra_args"]
+
+
+def test_source_bytes_rejects_non_file_uri(pypandoc_stub: dict[str, Any]) -> None:
+    backend = factory(_CONFIG)
+    with pytest.raises(BackendError, match="only file:// URIs are read from disk"):
+        backend.analyze(_source(None, uri="https://example.test/doc.docx"))
+
+
+def test_source_bytes_missing_local_file_is_typed(tmp_path: Path, pypandoc_stub: dict[str, Any]) -> None:
+    backend = factory(_CONFIG)
+    missing = tmp_path / "absent.docx"
+    with pytest.raises(BackendError, match="cannot read source"):
+        backend.analyze(_source(None, uri=f"file://{missing}"))
+
+
+@pytest.fixture
+def pypandoc_stub(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
+    """Install a fake `pypandoc` and force a fresh heavy-impl import (liteparse pattern)."""
+    records: dict[str, Any] = {}
+    monkeypatch.setitem(sys.modules, "pypandoc", make_fake_pypandoc(records))
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+    yield records
+    sys.modules.pop("parsecraft.backends.pandoc._impl", None)
+
+
 def make_fake_pypandoc(
     records: dict[str, Any],
     *,
     markdown: str = "converted markdown",
     version_error: bool = False,
     convert_error: Exception | None = None,
+    media: dict[str, bytes] | None = None,
 ) -> ModuleType:
     stub = ModuleType("pypandoc")
 
@@ -195,28 +306,33 @@ def make_fake_pypandoc(
             raise OSError("No pandoc was found")
         return "3.11"
 
-    def convert_text(src: Any, *, to: str, format: str, **kwargs: Any) -> str:
-        records.update({"src": src, "to": to, "format": format})
+    def convert_file(src: Any, *, to: str, format: str, extra_args: Any = None, **kwargs: Any) -> str:
+        records.update(
+            {
+                "src": src,
+                "src_bytes": Path(str(src)).read_bytes(),
+                "to": to,
+                "format": format,
+                "extra_args": list(extra_args or []),
+            }
+        )
         if convert_error is not None:
             raise convert_error
-        return markdown
+        args = list(extra_args or [])
+        text = markdown
+        if "--extract-media" in args:
+            # pandoc writes the payloads it extracted into the media dir it was
+            # given, and rewrites each reference to that path
+            media_dir = Path(str(args[args.index("--extract-media") + 1]))
+            media_dir.mkdir(parents=True, exist_ok=True)
+            for name, payload in (media or {}).items():
+                (media_dir / name).write_bytes(payload)
+                text = text.replace(f"__MEDIA__/{name}", str(media_dir / name))
+        return text
 
     stub.get_pandoc_version = get_pandoc_version  # ty: ignore[missing-attribute] — fake module
-    stub.convert_text = convert_text  # ty: ignore[missing-attribute] — fake module
+    stub.convert_file = convert_file  # ty: ignore[missing-attribute] — fake module
     return stub
-
-
-def test_source_bytes_rejects_non_file_uri() -> None:
-    backend = factory(_CONFIG)
-    with pytest.raises(BackendError, match="only file:// URIs are read from disk"):
-        backend.analyze(_source(None, uri="https://example.test/doc.docx"))
-
-
-def test_source_bytes_missing_local_file_is_typed(tmp_path: Path) -> None:
-    backend = factory(_CONFIG)
-    missing = tmp_path / "absent.docx"
-    with pytest.raises(BackendError, match="cannot read source"):
-        backend.analyze(_source(None, uri=f"file://{missing}"))
 
 
 def _source(
@@ -276,9 +392,26 @@ def test_pandoc_is_eligible_only_where_the_binary_is_present() -> None:
     (``engines``), never a probe of its own.
     """
     descriptor = factory.descriptor
-    otd = "application/vnd.oasis.opendocument.text"
-    with_binary = RoutingConstraints(formats={otd}, engines={"pandoc"})
+    docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    with_binary = RoutingConstraints(formats={docx}, engines={"pandoc"})
     without_binary = with_binary.model_copy(update={"engines": set()})
 
     assert is_hard_eligible(descriptor, with_binary) is True
     assert is_hard_eligible(descriptor, without_binary) is False
+
+
+def test_pandoc_declares_html_its_role() -> None:
+    """HTML is what pandoc is here for; the office formats it can also read are not."""
+    assert "text/html" in PANDOC_FORMATS
+    assert PANDOC_READERS["text/html"] == "html"
+    # The office formats it could read left the list: liteparse reads them
+    # natively, docling/openpyxl read the ones they specialise in.
+    assert "application/rtf" not in PANDOC_FORMATS
+    assert "application/vnd.oasis.opendocument.text" not in PANDOC_FORMATS
+    assert "application/vnd.openxmlformats-officedocument.presentationml.presentation" not in PANDOC_FORMATS
+    assert "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" not in PANDOC_FORMATS
+    # The DOCX fallback stays: a host with neither LibreOffice nor the extras
+    # still converts a DOCX here, and only then.
+    assert "application/vnd.openxmlformats-officedocument.wordprocessingml.document" in PANDOC_FORMATS
+    # EPUB has no other claimant, so it stays too.
+    assert "application/epub+zip" in PANDOC_FORMATS
