@@ -325,12 +325,15 @@ def test_descriptor_declares_only_verified_formats_and_stays_cpu_only() -> None:
     # Markdown/plain-text withdrawn 2026-10-30 (marko table-matcher CPU spin):
     # they route to native-markdown/native-text instead.
     # DOC (legacy Word 97-2003 binary) added 2026-11-06, conversion-verified
-    # against the real engine — the same bar DOCX met.
+    # against the real engine — the same bar DOCX met. PPT/XLS (the legacy
+    # binary trio's other two members) added 2026-12-01 on real legacy files.
     assert capabilities.supported_formats == [
         "application/pdf",
         "text/html",
         "application/msword",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.ms-powerpoint",
+        "application/vnd.ms-excel",
     ]
     assert capabilities.optional_dependency_group == "docling"
     assert capabilities.supports_page_ranges is True

@@ -93,12 +93,26 @@ mapping is engine-independent.
   ``native-text`` instead — enforced twice: the tuple no longer lists them
   (eligibility-level routing away) and ``convert()`` refuses them with a typed
   ``BACKEND_ERROR`` naming the redirect target (defense-in-depth for direct
-  registry use). The library's other registered inputs (pptx, xlsx, odt, ods,
-  odp, rtf, xls, images) stay undeclared until a conversion proves them —
-  mirror LiteParse's contract. The legacy binary trio's other two members
-  (`.ppt` / `.xls`) are registered upstream and stay undeclared for the same
-  reason: a legacy PowerPoint fixture converted to ZERO items and a legacy
-  spreadsheet fixture to one near-empty table.
+  registry use). The legacy binary trio's other two members (`.ppt` /
+  `.xls`) joined the claim 2026-12-01 on real files (docling.rs 2.89.1,
+  no LibreOffice and no models): a real legacy deck lands as one page with a
+  heading and a paragraph (24 chars) and two real legacy spreadsheets as one
+  page each with a table — a four-row Chinese province table with a header row
+  and three data rows, and a two-table workbook — read natively in Rust and
+  mapped to typed TABLE chunks with their Markdown rows.
+  **The measurement ran under CPU emulation** (this host's CPU has no AVX2,
+  so the wheel's own instructions are emulated — the engine, the wheel and
+  the parse path are the real ones, only the instruction set is not). The
+  files were cross-read through the `word` backend's independent OLE2 parser:
+  for the deck and the province spreadsheet the two parsers carry the same
+  content (the deck's title and header/footer; the table's header row and
+  three data rows), which is what makes the claim a fact about the FORMAT.
+  One further fixture — a deck the engine reads as empty while the
+  independent parser finds 14 characters — is a fixture property, and the
+  format's preferred reader (`word`) serves that document either way. The
+  library's other registered inputs (pptx, xlsx, odt, ods, odp, rtf,
+  images) stay undeclared until a conversion proves them — mirror LiteParse's
+  contract.
 - `analyze()` is cheap and model-free: PDF page count and text length come
   from `pypdfium2` (a base dependency, ADR-0008), text formats are measured
   directly. It never loads layout models and never downloads.

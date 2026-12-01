@@ -1976,6 +1976,26 @@ def test_the_preferred_reader_leads_while_its_extra_is_installed() -> None:
     assert plan.pages[0].candidates[0] == "word"
 
 
+def test_a_second_claimer_of_a_format_does_not_take_the_preferred_readers_place() -> None:
+    """A claim is not a promotion.
+
+    ``docling`` reads the legacy binary office formats natively too (claimed
+    2026-12-01), so ``.ppt``/``.xls`` have two claimants: the preferred
+    in-process reader and the heavier parser. The claim adds a candidate; it
+    does not move the format's preferred reader.
+    """
+    for office in ("application/vnd.ms-powerpoint", "application/vnd.ms-excel"):
+        descriptors = [
+            make_desc("docling", (office,), group="docling"),
+            make_desc("word", (office,), group="word"),
+        ]
+        constraints = full_constraints(formats={office}, installed_extras={"docling", "word"})
+
+        plan = plan_route(make_analysis([make_signal(1)], 1), descriptors, constraints)
+        assert plan.pages[0].chosen == "word", office
+        assert plan.pages[0].candidates[0] == "word", office
+
+
 def test_the_preferred_reader_leads_over_a_dependency_free_candidate() -> None:
     """The preference outranks the execution tier.
 

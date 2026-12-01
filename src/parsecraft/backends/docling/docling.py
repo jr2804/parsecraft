@@ -19,14 +19,16 @@ pipe-heavy Markdown file spins the marko table matcher with no timeout (CPU
 spin over an hour, isolated repro via plain ``DocumentConverter``); the same
 marko path serves plain text, so both types route to the dependency-free
 native family instead (``native-markdown`` / ``native-text``). The guard is
-kept unchanged until it is retested against the Rust engine. The library also
-registers pptx/xlsx/odt/ods/odp/rtf/xls and
-image
-formats, but those stay deliberately undeclared until they are verified the same
-way - the same contract LiteParse follows. The legacy binary trio's other two
-members (``.ppt`` / ``.xls``) are registered upstream too and stay undeclared:
-a legacy PowerPoint fixture converted to ZERO items and a legacy spreadsheet
-fixture to one near-empty table, so neither earns a claim yet.
+kept unchanged until it is retested against the Rust engine. The legacy binary
+trio's other two members (``.ppt`` / ``.xls``) joined the claim 2026-12-01 on
+real files (docling.rs 2.89.1, measured under CPU emulation - this host has no
+AVX2; the engine, the wheel and the parse path are the real ones): a real
+legacy deck lands as one page with a heading and a paragraph (24 chars), and
+two real legacy spreadsheets land as one page each carrying a table (a
+four-row Chinese province table with a header row and three data rows; a
+two-table workbook) - read natively in Rust, no LibreOffice and no models. The library also registers pptx/xlsx/odt/ods/odp/
+rtf and image formats, but those stay deliberately undeclared until they are
+verified the same way - the same contract LiteParse follows.
 
 DOCX arrived here because a consumer's Word sources had only two candidates, both
 broken for them: pandoc converts Word but drops every table (0 tables in that same
@@ -62,10 +64,14 @@ DOCLING_BACKEND_VERSION = "0.2.0"
 
 _DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _DOC = "application/msword"
+_PPT = "application/vnd.ms-powerpoint"
+_XLS = "application/vnd.ms-excel"
 
 #: Conversion-verified MIME inputs (PDF/HTML/DOCX: docling.rs 2.55.4,
 #: 2026-10-31 through the real package - see the module docstring). DOC
-#: (legacy Word 97-2003 binary) was added 2026-11-06, also conversion-verified.
+#: (legacy Word 97-2003 binary) was added 2026-11-06, also conversion-verified,
+#: and the legacy binary trio's other two members (``.ppt`` / ``.xls``) on
+#: 2026-12-01 (docling.rs 2.89.1, real legacy files).
 #: Markdown and plain text
 #: are deliberately ABSENT (withdrawn 2026-10-30): both reach docling's marko
 #: table matcher, which spins without timeout on pipe-heavy content, so they
@@ -75,6 +81,8 @@ DOCLING_FORMATS: tuple[str, ...] = (
     "text/html",
     _DOC,
     _DOCX,
+    _PPT,
+    _XLS,
 )
 
 #: ``DocumentConverter`` keywords this adapter forwards from
