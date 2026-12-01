@@ -408,11 +408,24 @@ def resolve_truth(fixture: Fixture, truth_dir: Path = _TRUTH_DIR, download_dir: 
     pin = truth_dir / f"{fixture.truth}.sha256"
     if pin.exists():
         expected = pin.read_text(encoding="utf-8").split()[0]
-        actual = hashlib.sha256(local.read_bytes()).hexdigest()
+        actual = _truth_digest(local)
         if actual != expected:
             msg = f"the truth for fixture {fixture.id!r} does not match its committed pin: {actual} != {expected}"
             raise ValueError(msg)
     return local.read_text(encoding="utf-8")
+
+
+def _truth_digest(path: Path) -> str:
+    """The SHA-256 of a truth file's TEXT — its line endings normalized.
+
+    The pin is a statement about the CONTENT of the truth, not about the
+    bytes the platform happened to write: a truth kept local on Windows
+    carries CRLF, while the committed pin was computed from LF. The scorer
+    compares line-wise and never sees the difference, so the digest must not
+    refuse a truth for it — a gate that failed every Windows operator's
+    local truth would be a gate nobody could run there.
+    """
+    return hashlib.sha256(path.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
 
 
 def measure(

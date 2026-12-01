@@ -39,6 +39,11 @@ belongs to (`tests/downloads/`), and this directory carries only its
 SHA-256 pin (`<name>.txt.sha256`): the measurement stays reproducible and a
 truth that drifted cannot pass silently, without redistributing the text.
 
+The pin is the digest of the truth's **text**, with the line endings
+normalized — not of the raw bytes. A truth kept local on Windows carries
+CRLF while the pin was computed from LF, and the scorer compares line-wise:
+it never sees that difference, so the pin must not refuse a truth for it.
+
 The corpus manifest (`tests/fixtures/sources.toml`) states the licence of
 each document. The fixtures here are NIST SP 800-53 Rev. 5 — a US Government
 work, not copyrighted in the US (17 U.S.C. §105).

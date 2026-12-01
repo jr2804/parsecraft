@@ -268,6 +268,26 @@ def test_a_local_truth_must_match_its_committed_pin(tmp_path: Path) -> None:
         module.resolve_truth(fixture, tmp_path, downloads)
 
 
+def test_a_local_truth_matches_its_pin_across_line_endings(tmp_path: Path) -> None:
+    """A truth written with CRLF matches a pin computed from LF.
+
+    The pin is a statement about the truth's CONTENT, and the scorer compares
+    line-wise — it never sees the platform's line endings. A gate that
+    refused a CRLF truth would refuse every Windows operator's local truth
+    for a difference the measurement does not contain.
+    """
+    module = _module()
+
+    fixture = module.Fixture("f", "doc", (1, 1), "f.txt")
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    (downloads / "f.txt").write_bytes(b"the truth\r\n")
+    digest = hashlib.sha256(b"the truth\n").hexdigest()
+    (tmp_path / "f.txt.sha256").write_text(f"{digest}  f.txt\n", encoding="utf-8")
+
+    assert module.resolve_truth(fixture, tmp_path, downloads) == "the truth\n"
+
+
 def test_a_missing_truth_is_an_error(tmp_path: Path) -> None:
     module = _module()
     fixture = module.Fixture("f", "doc", (1, 1), "f.txt")
