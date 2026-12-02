@@ -41,7 +41,7 @@ dependencies = [
 # lives in the ADRs, not here.
 [project.optional-dependencies]
 web = ["httpx>=0.27", "trafilatura>=2.3.1"]
-docling = ["docling-rs>=2.55"]
+docling = ["docling-rs>=2.86.14"]
 # The light, office-native path: an in-process reader for the whole office
 # family (Word, spreadsheet, presentation — OOXML and legacy binary), with no
 # system binary, no JVM and no model weights. MIT; the wheel bundles the

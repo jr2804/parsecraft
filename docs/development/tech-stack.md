@@ -20,7 +20,7 @@ These install with `pip install parsecraft` (`pyproject.toml` `[project] depende
 | Extra | Contents | Role |
 | ----- | -------- | ---- |
 | `web` | `httpx`, `trafilatura` | the `trafilatura` HTML backend |
-| `docling` | `docling-rs>=2.55` | layout-aware conversion |
+| `docling` | `docling-rs>=2.86.14` | layout-aware conversion |
 | `mineru` | `torch>=2.5`, `transformers>=5.17,<6`, `accelerate`, `torchvision` | the native MinerU2.5 VLM backend (no `mineru` package) |
 | `pymupdf` | `pymupdf>=1.28.2` | PyMuPDF extraction (AGPL) |
 | `pdf-full` | `pymupdf` + the native VLM stack | the whole PDF stack in one name |

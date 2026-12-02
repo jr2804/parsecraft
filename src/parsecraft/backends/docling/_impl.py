@@ -139,18 +139,18 @@ _DECLINED_MEDIA_TYPES: dict[str, str] = {
 # model-cache path (`.models/...` vs an absolute cache dir), so exact-match is
 # rejected and matching stays on this stable core.
 _MODEL_NOT_FOUND_FRAGMENTS = "model not found at"
-#: The engine's typed OCR-availability fact (docling-rs >= 2.86.3): the
-#: conversion result carries ``ocr_status`` — ``"available"``,
-#: ``"unavailable"`` (the OCR models could not be loaded, so the conversion
-#: went on without them) or ``None`` (nothing asked for OCR) — plus
-#: ``ocr_unavailable_reason``, the load error behind an ``"unavailable"``.
+#: The engine's typed OCR-availability fact (docling-rs >= 2.86.14, the
+#: extra's floor since 2026-12-02): the conversion result carries
+#: ``ocr_status`` — ``"available"``, ``"unavailable"`` (the OCR models could
+#: not be loaded, so the conversion went on without them) or ``None`` (nothing
+#: asked for OCR) — plus ``ocr_unavailable_reason``, the load error behind an
+#: ``"unavailable"``.
 #:
-#: This is where the fact comes from now (pc-b4w): the engine states it, and
-#: the reason arrives with it. An engine older than the typed fact has no
-#: such attribute at all, which is why the read below needs a sentinel
-#: default rather than ``None`` — on a modern engine ``None`` is a fact
-#: ("nothing asked for OCR"), and on an old engine it is the absence of one.
-_OCR_STATUS_ABSENT = object()
+#: This is where the fact comes from (pc-b4w): the engine states it, and the
+#: reason arrives with it. The floor guarantees the attribute — an engine
+#: without it is not one this extra can install, and one that somehow is
+#: fails loudly in the conversion boundary rather than quietly emptying every
+#: scanned page.
 #: The engine's own vocabulary for the two statuses it reports today
 #: (``OcrStatus::as_str`` upstream): the models were there, or they could
 #: not be loaded. The upstream type is ``#[non_exhaustive]``, so a third
@@ -158,21 +158,6 @@ _OCR_STATUS_ABSENT = object()
 #: there" (see :func:`_ocr_availability`).
 _ENGINE_OCR_AVAILABLE = "available"
 _ENGINE_OCR_UNAVAILABLE = "unavailable"
-#: Pre-2.86.3 fallback: the stderr warning the engine printed when the ONNX
-#: OCR models were absent while the layout models were present (verified
-#: against the real package with a partial model cache, pc-04u): the engine
-#: prints ``warning: OCR model unavailable (ocr: load .models/ocr_rec_en.onnx
-#: ...); continuing without OCR ...`` and still returns success — empty
-#: scanned pages, no exception, no programmatic API.
-#:
-#: Kept for an engine that does not expose the typed fact: for such an engine
-#: that warning line was the ONLY signal the condition existed, and dropping
-#: it would leave every scanned page silently empty. It goes with the engine
-#: floor that follows the typed fact's publication.
-# Same upstream-wording coupling class as ``_MODEL_NOT_FOUND_FRAGMENTS``
-# above: the full line embeds cache paths and model file names that drift per
-# platform and release, so matching stays on this stable headline fragment.
-_OCR_UNAVAILABLE_FRAGMENT = "OCR model unavailable"
 
 
 class _OcrState(StrEnum):
@@ -431,13 +416,14 @@ def _convert_and_watch(
     """One docling pass plus what the engine said about the OCR models.
 
     The engine states the fact itself (``result.ocr_status``, pc-b4w); the
-    stderr capture is kept because an engine OLDER than that fact has no
-    other way to say it — docling-rs emits engine warnings on the process
-    stderr (fd 2) only, with no Python-logging bridge, no return value and no
-    exception (probed 2026-10-31, pc-04u). The capture window redirects fd 2
-    into a temp file around the convert call (process-global, hence
-    ``_CAPTURE_LOCK``) and replays everything it caught back to the real
-    stderr afterwards: parsecraft observes the warning, it never swallows it.
+    stderr capture is kept for a DIFFERENT job — docling-rs emits engine
+    warnings on the process stderr (fd 2) only, with no Python-logging bridge,
+    no return value and no exception (probed 2026-10-31, pc-04u), and those
+    warnings belong to the operator, not only to the adapter. The capture
+    window redirects fd 2 into a temp file around the convert call
+    (process-global, hence ``_CAPTURE_LOCK``) and replays everything it caught
+    back to the real stderr afterwards: parsecraft observes the warning, it
+    never swallows it.
 
     The replay sits inside the ``finally`` on purpose: a pass that RAISES has
     already printed whatever the engine wanted to say, and moving the replay
@@ -445,7 +431,6 @@ def _convert_and_watch(
     engine warning followed by a layout failure reached nothing on stderr
     before this ordering, pc-04u).
     """
-    blob = b""
     with _CAPTURE_LOCK:
         backup = os.dup(2)
         with tempfile.TemporaryFile(dir=paths.temp_dir()) as sink:
@@ -460,18 +445,18 @@ def _convert_and_watch(
                 blob = sink.read()
                 if blob:
                     _replay_stderr(blob)
-    return result, _ocr_availability(result, blob)
+    return result, _ocr_availability(result)
 
 
-def _ocr_availability(result: ConversionResult, blob: bytes) -> _OcrAvailability:
+def _ocr_availability(result: ConversionResult) -> _OcrAvailability:
     """Whether the OCR models were missing for this conversion, and why.
 
-    The engine's typed fact comes first (docling-rs >= 2.86.3): it states
-    whether the OCR models were there and carries the load error behind an
-    "unavailable". Only an engine that does not expose the fact at all falls
-    back to the warning it printed on stderr — for such an engine that string
-    was the only signal there was, and the pages it emptied would otherwise
-    come back silently empty.
+    The engine states the fact itself (docling-rs >= 2.86.14, the extra's
+    floor): it says whether the OCR models were there and carries the load
+    error behind an "unavailable". Nothing is matched against the engine's
+    output for this fact — the string it used to print was a fallback for an
+    engine that had no typed fact, and such an engine is not installable any
+    more (pc-7bs).
 
     A status the adapter does not know is NOT read as "the models were
     there": the upstream status type is open, so a new status would silence
@@ -479,12 +464,7 @@ def _ocr_availability(result: ConversionResult, blob: bytes) -> _OcrAvailability
     what it is — unrecognised — instead of as "the models were missing"
     (which may be false) or as nothing (which is silent).
     """
-    status = getattr(result, "ocr_status", _OCR_STATUS_ABSENT)
-    if status is _OCR_STATUS_ABSENT:
-        # An engine that predates the typed fact: its warning is all there is.
-        if _OCR_UNAVAILABLE_FRAGMENT.encode() in blob:
-            return _OcrAvailability(state=_OcrState.UNAVAILABLE)
-        return _OCR_AVAILABLE
+    status = result.ocr_status
     if status is None:
         return _OCR_AVAILABLE  # nothing asked for OCR: no page was emptied by a model
     if status == _ENGINE_OCR_UNAVAILABLE:

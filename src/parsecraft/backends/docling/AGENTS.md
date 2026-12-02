@@ -6,7 +6,7 @@ upstream labels the Python bindings experimental).
 
 ## Purpose
 
-Expose docling.rs (2.55.x) as a `DocumentBackend`: cheap structural `analyze()`
+Expose docling.rs (2.86.x and later) as a `DocumentBackend`: cheap structural `analyze()`
 plus a bound-checked `convert()` that maps docling items to typed IR chunks.
 `result.document` is a genuine docling-core `DoclingDocument`, so the item
 mapping is engine-independent.
@@ -159,42 +159,45 @@ mapping is engine-independent.
   page the degradation emptied (zero-block pages only; healthy pages stay
   clean, a text PDF through the same cache carries no warning).
 - **The OCR-models-absent fact comes from the ENGINE (pc-b4w), and the engine
-  says it.** docling-rs >= 2.86.3 states it on the conversion result:
-  `ocr_status` is `"available"`, `"unavailable"` (the models could not be
-  loaded) or `None` (nothing asked for OCR), and `ocr_unavailable_reason`
-  carries the load error behind an `"unavailable"`. The adapter reads THAT,
-  and the diagnostic repeats the engine's own words. An engine older than
-  2.86.3 has no such attribute, so the fd-2 capture stays as its fallback:
-  `convert()` still captures fd 2 around the single blocking pass (`dup2` to
-  a temp file under a process-global lock, replayed verbatim afterwards) and
-  matches `_OCR_UNAVAILABLE_FRAGMENT` ("OCR model unavailable" — kept next to
-  the layout fragment constant with the same fragment-not-sentence comment,
-  same upstream-wording coupling class) for an engine that has nothing else.
-  That fallback dies with the engine floor that follows 2.86.3's publication
-  — until then it is the only signal such an engine has, and dropping it
-  would leave every scanned page silently empty. The typed fact wins over a
-  matching warning: the engine says the models were there, so the adapter
-  believes the engine. An UNRECOGNISED status is never read as "the models
-  were there": the engine's status type is open upstream (it is
-  `#[non_exhaustive]`), so a status the adapter does not know produces
-  `docling-ocr-status-unknown` on the emptied pages, naming the status. It
-  claims neither "the models were missing" (which may be false) nor nothing
-  (which is silent). The signal is a page diagnostic, deliberately **not**
-  a second `quality` entry: the router's `degraded-blank-page` already fires
-  from page-signal classification on both empty and OCR'd outcomes, so a
-  second global entry could double-report one page. Live verification:
-  `tests/backends/test_docling_live.py` (opt-in `--run-live-docling`, every
-  conversion in its own child process — docling-rs shares loaded models
-  between live processes, measured). The typed-fact case skips on an engine
-  older than 2.86.3; the whole tier needs a host the engine can import on
-  (its wheels carry AVX2 — see the import contract above).
+  says it.** docling-rs >= 2.86.14 (the extra's floor since 2026-12-02,
+  pc-7bs) states it on the conversion result: `ocr_status` is `"available"`,
+  `"unavailable"` (the models could not be loaded) or `None` (nothing asked
+  for OCR), and `ocr_unavailable_reason` carries the load error behind an
+  `"unavailable"`. The adapter reads THAT, and the diagnostic repeats the
+  engine's own words. **Nothing in the engine's output is matched for this
+  fact any more**: the `_OCR_UNAVAILABLE_FRAGMENT` fallback — the
+  "OCR model unavailable" warning the engine used to print, kept while an
+  engine without the typed fact was still installable — died with the floor
+  that follows the typed fact's publication. The floor is the lowest
+  PUBLISHED version carrying the fact: the upstream tag is 2.86.3, but PyPI's
+  2.86 line starts at 2.86.14, and a floor naming a version nobody can
+  install is a promise the index cannot keep. The fd-2 capture STAYS, for a
+  different job: `convert()` still captures fd 2 around the single blocking
+  pass (`dup2` to a temp file under a process-global lock, replayed verbatim
+  afterwards) so the engine's own warnings reach the operator's stderr — the
+  capture observes them, it never swallows them.
+  The typed fact wins over a matching warning: the engine says the models
+  were there, so the adapter believes the engine. An UNRECOGNISED status is
+  never read as "the models were there": the engine's status type is open
+  upstream (it is `#[non_exhaustive]`), so a status the adapter does not know
+  produces `docling-ocr-status-unknown` on the emptied pages, naming the
+  status. It claims neither "the models were missing" (which may be false)
+  nor nothing (which is silent). The signal is a page diagnostic, deliberately
+  **not** a second `quality` entry: the router's `degraded-blank-page`
+  already fires from page-signal classification on both empty and OCR'd
+  outcomes, so a second global entry could double-report one page. Live
+  verification: `tests/backends/test_docling_live.py` (opt-in
+  `--run-live-docling`, every conversion in its own child process —
+  docling-rs shares loaded models between live processes, measured). The
+  whole tier needs a host the engine can import on (its wheels carry AVX2 —
+  see the import contract above).
 - Bounds are honored between items: cancellation, `timeout_s` (checked after
   the single blocking pass), and `max_output_chars`. Failures stay typed
   (`CANCELLED`, `TIMEOUT`, `BUDGET_EXCEEDED`, `BACKEND_ERROR`), never raw.
 - Rule 10: the `docling` extra must resolve jointly with every other extra —
-  no `[tool.uv] conflicts`, no exception pins (`docling-rs>=2.55` needs only
-  `docling-core>=2.0` + `pydantic>=2.6,<3`; re-verify by dry-run resolution
-  if its pins move).
+  no `[tool.uv] conflicts`, no exception pins (`docling-rs>=2.86.14` needs
+  only `docling-core>=2.0` + `pydantic>=2.6,<3`; re-verify by dry-run
+  resolution if its pins move).
 
 ## Verification
 

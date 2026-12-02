@@ -36,9 +36,9 @@ _PDF_SOURCE = SourceDocument(uri="file:///doc.pdf", media_type="application/pdf"
 # Verbatim docling-rs 2.55.4 warning for a partial model cache (layout models
 # present, OCR models absent) — captured from the real engine, fd 2, pc-04u.
 # Built from text and encoded: a bytes literal cannot hold the em dash, and the
-# bytes must stay verbatim or the fragment check would silently stop matching.
-# The engine states the fact itself since 2.86.3 (pc-b4w); this warning is the
-# only signal an older engine has, and it is what the fallback matches.
+# bytes must stay verbatim, because the adapter REPLAYS them to the operator's
+# stderr. The OCR fact itself comes from the engine's typed status (pc-b4w);
+# nothing in the engine's output is matched for it any more (pc-7bs).
 _OCR_WARNING = (
     "warning: OCR model unavailable (ocr: load .models/ocr_rec_en.onnx: File at "
     "`.models/ocr_rec_en.onnx` does not exist); continuing without OCR \u2014 scanned "
@@ -170,10 +170,9 @@ class _Document:
 class _ConversionResult:
     """The engine's conversion result, in the shape the adapter reads.
 
-    docling-rs >= 2.86.3 states the OCR-availability fact on the result
-    (``ocr_status``, and the reason behind an "unavailable"); an engine older
-    than that has no such attribute at all, which is the other stub below
-    (pc-b4w).
+    docling-rs >= 2.86.14 (the extra's floor) states the OCR-availability
+    fact on the result: ``ocr_status``, and the reason behind an
+    "unavailable" (pc-b4w, pc-7bs).
     """
 
     def __init__(
@@ -188,19 +187,12 @@ class _ConversionResult:
         self.ocr_unavailable_reason = ocr_unavailable_reason
 
 
-class _LegacyConversionResult:
-    """A result from an engine that predates the typed OCR fact (< 2.86.3)."""
-
-    def __init__(self, items: list[object]) -> None:
-        self.document = _Document(items)
-
-
 class _Converter:
     def __init__(self, state: _State, options: dict[str, str | int | float | bool] | None = None) -> None:
         self._state = state
         self.options = dict(options or {})
 
-    def convert(self, source: object, page_range: tuple[int, int] | None = None) -> _ConversionResult | _LegacyConversionResult:
+    def convert(self, source: object, page_range: tuple[int, int] | None = None) -> _ConversionResult:
         self._state.convert_calls.append((getattr(source, "name", None), page_range))
         for blob in self._state.stderr_warnings:
             # Real fd-2 writes, like the Rust engine: exercises the adapter's
@@ -210,8 +202,6 @@ class _Converter:
             raise self._state.convert_error
         if self._state.delay_s > 0:
             time.sleep(self._state.delay_s)
-        if not self._state.reports_ocr_status:
-            return _LegacyConversionResult(list(self._state.items))
         return _ConversionResult(
             list(self._state.items),
             ocr_status=self._state.ocr_status,
@@ -285,13 +275,11 @@ class _State:
         self.delay_s = 0.0
         self.stderr_warnings: list[bytes] = []
         self.converters: list[_Converter] = []
-        #: The engine's typed OCR fact (docling-rs >= 2.86.3): "available",
+        #: The engine's typed OCR fact (docling-rs >= 2.86.14): "available",
         #: "unavailable", or None (nothing asked for OCR).
         self.ocr_status: str | None = None
         #: The engine's own load error behind an "unavailable".
         self.ocr_unavailable_reason: str | None = None
-        #: False for an engine that predates the typed fact (no attribute at all).
-        self.reports_ocr_status: bool = True
 
 
 class _MutePicture(_PictureItem):
@@ -695,25 +683,6 @@ def test_an_unrecognised_engine_status_is_not_read_as_available(docling_stub: _S
 def test_an_engine_that_asked_for_no_ocr_reports_nothing(docling_stub: _State) -> None:
     """``ocr_status`` None is a fact — "nothing asked for OCR" — not a failure."""
     docling_stub.ocr_status = None
-    result = _convert(_backend())
-    assert result.pages[0].diagnostics == []
-
-
-def test_an_engine_without_the_typed_fact_falls_back_to_its_warning(docling_stub: _State) -> None:
-    """docling-rs < 2.86.3 has only the warning it printed (pc-b4w).
-
-    That string was the only signal such an engine had, so the fallback stays
-    until the engine floor follows the typed fact's publication.
-    """
-    docling_stub.reports_ocr_status = False
-    docling_stub.stderr_warnings = [_OCR_WARNING]
-    result = _convert(_backend())
-    assert result.pages[0].diagnostics[0].code == "docling-ocr-unavailable"
-
-
-def test_an_engine_without_the_typed_fact_or_a_warning_reports_nothing(docling_stub: _State) -> None:
-    """The old fallback fires on the warning, and on nothing else."""
-    docling_stub.reports_ocr_status = False
     result = _convert(_backend())
     assert result.pages[0].diagnostics == []
 

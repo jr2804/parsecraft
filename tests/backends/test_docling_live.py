@@ -155,7 +155,7 @@ def test_scan_warns_when_only_ocr_models_are_missing() -> None:
 
 
 def test_the_engine_states_the_missing_models_itself() -> None:
-    """docling-rs >= 2.86.3: the fact comes from the engine, not from a matched string (pc-b4w).
+    """docling-rs >= 2.86.14: the fact comes from the engine, not from a matched string (pc-b4w).
 
     On such an engine the adapter reads the engine's own ``ocr_status`` and
     carries its load error into the diagnostic — the warning the engine used
@@ -166,8 +166,8 @@ def test_the_engine_states_the_missing_models_itself() -> None:
         pytest.skip(f"set {_PARTIAL_CACHE_ENV} to a prepared partial model cache (see module docstring)")
     verdict = _run_child(_PARTIAL_CACHE_PREFIX)
     engine_version = cast("str", verdict["engine_version"])
-    if _release_numbers(engine_version) < (2, 86, 3):
-        pytest.skip(f"docling-rs {engine_version} states no OCR status (the typed fact landed in 2.86.3)")
+    if _release_numbers(engine_version) < (2, 86, 14):
+        pytest.skip(f"docling-rs {engine_version} is below the extra's floor (2.86.14, pc-7bs)")
     assert verdict["failures"] == []
     assert "docling-ocr-unavailable" in cast("list[str]", verdict["codes"])
     assert "the engine reported:" in cast("str", verdict["message"])

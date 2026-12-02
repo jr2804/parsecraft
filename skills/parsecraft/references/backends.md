@@ -22,7 +22,7 @@ judge client, `liteparse`, `openpyxl`, and the pandoc wrapper. Extras
 | Extra | Contents | Note |
 | --- | --- | --- |
 | `web` | `httpx`, `trafilatura>=2.3.1` | HTML readability backend |
-| `docling` | `docling-rs>=2.55` | MIT; Rust layout engine, no PyTorch |
+| `docling` | `docling-rs>=2.86.14` | MIT; Rust layout engine, no PyTorch |
 | `pymupdf` | `pymupdf>=1.28.2` | **AGPL-3.0-or-commercial** (ADR-0003) |
 | `mineru` | `torch>=2.5`, `transformers>=5.17,<6`, `accelerate`, `torchvision` | native MinerU2.5 VLM backend — Apache-2.0 checkpoint (ADR-0007, amended 2026-10-26); no `mineru` package. **Also needs `PARSECRAFT_MINERU=1`**: its requirements are identical to `surya`'s, so no import can prove it (ADR-0010) |
 | `pdf-full` | `pymupdf` + the native VLM stack | inherits the AGPL warning from `pymupdf` only. A bundle gates nothing — declaring `mineru` is still required for that backend |
