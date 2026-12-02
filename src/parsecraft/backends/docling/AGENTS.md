@@ -44,6 +44,14 @@ mapping is engine-independent.
   is cached for the process (one child per process), an engine that is NOT
   installed is never probed (the parent's own import reports that better),
   and a probe that cannot run is never a verdict.
+  The MECHANISM and the MAPPING are covered apart, and the split is the
+  platform's doing: a real child dying of a real SIGILL is POSIX-only (Windows
+  has no SIGILL — no child can die of one), so the mechanism is proven there,
+  while the mapping — the status the probe reads becoming the typed error — is
+  covered on every platform. Without that split the Windows cells lose two
+  lines of `host.py` and the 100 % gate turns red there (measured 2026-12-02:
+  `host.py` 94 %, total 99.98 %, `ci` red, and the release gated on it stayed
+  uncut).
 - **No LibreOffice discovery** (removed pc-wl3.4, 2026-10-31): docling.rs
   parses office formats natively in Rust and ignores
   `DOCLING_LIBREOFFICE_CMD` (verified — a real DOCX converts with the

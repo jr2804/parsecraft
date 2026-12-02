@@ -8,6 +8,7 @@ the mechanism.
 
 from __future__ import annotations
 
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -56,6 +57,31 @@ def test_the_typed_error_says_the_extra_is_installed(monkeypatch: pytest.MonkeyP
     message = str(caught.value)
     assert "is not installed" not in message
     assert "install the" not in message
+
+
+def test_a_child_that_reports_an_unsupported_cpu_becomes_a_typed_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The child's SIGILL status maps to the typed error - on EVERY platform.
+
+    The POSIX test above proves the MECHANISM: a real child really dies of a
+    real SIGILL, and the parent reads the exit status. This one pins the
+    MAPPING - the status the probe reads becomes the unsupported-CPU verdict
+    and then the typed error - and it runs on Windows too, where no child can
+    die of a signal at all (the OS has no SIGILL), so the branch is reachable
+    there only through the status the probe is handed.
+
+    The split is deliberate: the mechanism is proven where it can happen, the
+    mapping is covered where the gate measures it. Without this test the
+    Windows cells lose two lines of `host.py` and the 100 % gate turns red
+    there (measured 2026-12-02: `host.py` 94 %, total 99.98 %).
+    """
+    monkeypatch.setattr(host_module, "ENGINE_MODULE", "json")
+    monkeypatch.setattr(host_module, "_child_import_status", lambda: -signal.SIGILL)
+
+    with pytest.raises(UnsupportedHostError) as caught:
+        host_module.ensure_engine_importable()
+
+    assert "cannot run on this host" in str(caught.value)
+    assert "AVX2" in str(caught.value)
 
 
 def _crashing_module(directory: Path) -> str:
