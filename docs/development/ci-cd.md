@@ -198,6 +198,33 @@ never fire in the very case it was written for.
    OIDC — no stored API token), skipping files that already exist.
 5. Build the docs site and deploy it to GitHub Pages.
 
+### Publishing the docs without a release
+
+The site is the project's second published surface, and the README is its
+landing page. A documentation change reaches GitHub with the push, but the
+SITE is deployed by the release workflow — so without a way around it, every
+doc fix would have to cut a version, and a version is a milestone.
+
+The release workflow therefore takes a `docs_only` input on its manual
+dispatch:
+
+```bash
+gh workflow run release.yml -f docs_only=true --ref main
+```
+
+That run builds the site and deploys it, and it does nothing else: the
+`release` job is skipped (no version, no tag, no GitHub release), and
+`publish-pypi` is skipped with it, because it needs the release job. The docs
+deploy needs nothing from that job — it checks out the tree, builds the site
+and publishes it — so the `needs` is an ORDERING (the site describes the
+released version), not a data dependency.
+
+The two paths never overlap: the release path fires on a push whose head
+commit carries no `[skip release]` marker, and the docs path is a manual
+dispatch. Both publish through the same workflow and the same `github-pages`
+environment, and the workflow's concurrency group serializes them, so the two
+never deploy the site at the same time.
+
 Two things belong to the release commit itself, before the workflow runs: the
 **unreleased** rows of the Upgrading table are stamped with the version being
 released (`| unreleased |` → `| <version> |` in

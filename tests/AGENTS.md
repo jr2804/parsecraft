@@ -18,7 +18,7 @@ at the `tests/` root (`test_packaging.py`, `test_offline_import.py`,
 `test_template_validation.py`, `test_smoke.py`, `test_example_backend.py`,
 `test_conftest_offline_tripwire.py`, `test_run_tests_wrapper.py`,
 `test_ci_gate_tasks.py`, `test_docs_toolchain.py`, `test_rule9_guard.py`,
-`test_readme_catalog.py`)
+`test_readme_catalog.py`, `test_docs_only_dispatch.py`)
 alongside the
 fixtures infrastructure
 tests (`test_document_fixtures.py`, `test_sources_manifest.py`).
@@ -154,6 +154,11 @@ with only its SHA-256 pin committed here.
   come from the project's OWN manifest (`pyproject.toml`), not from the
   registry, so a third-party backend installed in the same environment does not
   fail the test.
+- `test_docs_only_dispatch.py` — the release workflow's `docs_only` dispatch:
+  the docs deploy must stay reachable WITHOUT the release job (the site is a
+  published surface, and the README is its landing page), and the PyPI
+  publish must stay bound to the release. The separation is invisible until a
+  reader meets a stale landing page, so it is pinned.
 - `typing_consumer.py` — type-level consumer contract (checked by `ty`).
 - `benchmark/test_provenance.py` — the imported-commit resolver (pc-95c): the
   four shapes it must answer — an editable install in a work tree, an editable

@@ -12,6 +12,11 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      docs_only:
+        description: "Rebuild and deploy the documentation site only - no tag, no release, no PyPI publish"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -36,8 +41,13 @@ jobs:
     # Releases are deliberate milestones, not a side effect of pushing.
     # A push whose head commit message contains [skip release] is validated
     # by CI but never tagged, published or deployed.
+    #
+    # The docs-only dispatch is the other half of that sentence: the site is
+    # published WITHOUT a release (the docs deploy needs nothing from the
+    # release job), so a documentation change reaches the site without
+    # cutting a version.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && !inputs.docs_only) ||
       (github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
@@ -282,8 +292,19 @@ jobs:
         skip-existing: true
 
   deploy-docs:
+    # The docs deploy needs NOTHING from the release job: it checks out the
+    # tree, builds the site and publishes it. The `needs` is an ORDERING (the
+    # site describes the released version), not a data dependency - which is
+    # what lets the docs-only dispatch publish the site without a release.
+    # `!cancelled()` is what lets the job run when the release job was
+    # skipped, which is exactly the docs-only case - and it keeps a
+    # cancelled run from deploying anything.
     needs:
     - release
+    if: >-
+      !cancelled() &&
+      (needs.release.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && inputs.docs_only))
     runs-on: ubuntu-latest
     # Observed 3-5 min (mise dev + docs build + pages deploy); 20 min bounds a hang.
     timeout-minutes: 20
