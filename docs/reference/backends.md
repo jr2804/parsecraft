@@ -13,9 +13,9 @@ its own licence.
 
 !!! warning "Copyleft extras are opt-in"
     `pymupdf` extraction needs PyMuPDF
-    (**AGPL-3.0-or-commercial**, `pdf` extra), and `pandoc` needs the Pandoc
-    binary (**GPL-2.0-or-later**). These are never core or dev dependencies.
-    The extra is named `pdf` but now also carries the DOCX/PPTX office
+    (**AGPL-3.0-or-commercial**, `pymupdf` extra), and `pandoc` needs the
+    Pandoc binary (**GPL-2.0-or-later**). These are never core or dev
+    dependencies. The `pymupdf` extra also carries the DOCX/PPTX office
     importers — one library, one licence decision.
     OCR PDF input does **not** need PyMuPDF — the base install rasterizes
     through the permissive `pypdfium2`, so no copyleft sits on the

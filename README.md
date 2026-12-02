@@ -9,41 +9,64 @@
   <a href="https://pypi.org/project/parsecraft/"><img alt="PyPI" src="https://img.shields.io/pypi/v/parsecraft.svg"></a>
 </p>
 
-ParseCraft is a thin aggregation and alignment layer for document intelligence.
-Capable converters, parsers, and OCR/VLM models already exist, but each emits a
-different shape — and many ship demo-grade wrapper code pinned to an outdated
-Python version and dependency set. ParseCraft keeps every tool isolated behind a
-backend, translates its output into a single typed intermediate representation
-(IR), and projects that IR to deterministic Markdown. You get one workflow and
-one output format, while every heavy runtime stays optional.
+ParseCraft reads a document into **typed chunks** — headings, paragraphs, lists,
+tables, figures — and projects them to Markdown as a deterministic rendering of
+one intermediate representation. Every converter, parser and OCR/VLM model stays
+isolated behind a backend, so the base install stays offline-clean and each
+heavy engine is opt-in.
 
-The IR is the source of truth. Backends read a document and produce typed pages
-and chunks; every rendering — Markdown today, HTML/JSON/consumer trees later —
-is a projection of that same IR, never parsed back into state.
-
-## Requirements
-
-- Python 3.13 (GIL only — the free-threaded `3.13t` build is not supported)
-- Python 3.14 or newer (free-threaded `3.14t` builds are **suspended**, not
-  tested, until the heavy runtimes we use ship free-threaded macOS/Windows
-  wheels — see the ADR-0001 amendment)
-- [uv](https://docs.astral.sh/uv/) (recommended) or pip to install the package
+Reach for it when several document readers have to agree on one output shape: a
+pipeline that ingests PDFs, office documents, HTML and scans, and needs the
+same typed structure from all of them.
 
 ## Supported inputs
 
-Plain text, Markdown, and HTML convert on the base install. PDF, images, and the
-office family — DOCX, PPTX, XLSX, ODT, RTF, EPUB — route through backends that
-must be present. The office family has a **light, host-free** route:
-`parsecraft[word]` reads Word, spreadsheet and deck — the OOXML forms and the
-legacy binary ones (`.doc`, `.xls`, `.ppt`) — in process, with no system
-binary, no models and no GPU, and it is the preferred reader for those
-formats while it is installed. The heavier routes stay available:
-`parsecraft[docling]` (the layout-, table-, and reading-order-aware Word
-path), `parsecraft[pymupdf]` (AGPL), or a pandoc binary on the host. No base
-install converts an office document.
+Every format below has a reader in the registry. The **Backends** column lists
+them in the order routing prefers them; the **What you need** column is what
+each route costs.
 
-Per-backend formats, licences, and platform limits: the
-[backend catalog](https://jr2804.github.io/parsecraft/reference/backends/).
+| Input | Backends | What you need |
+| ----- | -------- | ------------- |
+| Plain text — `.txt`, `.py`, `.rst`, `.toml`, `.log`, `.tex`, … | `native-text` | nothing — the base install |
+| Markdown — `.md`, `.markdown` | `native-markdown` | nothing — the base install |
+| HTML — `.html`, `.htm` | `native-html`, `pandoc`, `trafilatura` | nothing for `native-html`; the **Pandoc binary** for `pandoc`; `parsecraft[web]` for `trafilatura` |
+| Delimited data — `.csv`, `.tsv` | `native-csv` | nothing — the base install |
+| PDF with digital text | `pdf-inspector`, `pymupdf`, `liteparse`, `docling`, `mineru`, `marker` | nothing for `pdf-inspector`; `parsecraft[pymupdf]` (**AGPL**); LibreOffice for `liteparse`; `parsecraft[docling]` and an AVX2 CPU; `parsecraft[mineru]` and `PARSECRAFT_MINERU=1`; your own `marker-pdf` for `marker` |
+| Scanned pages and images — `.jpg`, `.jpeg`, `.png`, `.tif`, `.tiff`, and scanned `.pdf` | `ocr-ovis`, `ocr-tele`, `ocr-unlimited`, `ocr-qianfan`, `ocr-surya` (PDF, JPEG, PNG), `ocr-tesseract` (adds TIFF) | `parsecraft[ocr]` or `parsecraft[surya]` and a GPU; the **tesseract binary** for the CPU-only path |
+| Word — `.docx` | `word`, `liteparse`, `docling`, `pymupdf`, `pandoc` (last resort) | `parsecraft[word]` (preferred — nothing else needed); LibreOffice; `parsecraft[docling]`; `parsecraft[pymupdf]` (**AGPL**); the **Pandoc binary** |
+| Legacy Word — `.doc` | `word`, `docling` | `parsecraft[word]` (preferred) or `parsecraft[docling]` |
+| Spreadsheet — `.xlsx` | `word`, `openpyxl`, `liteparse` | `parsecraft[word]` (preferred); nothing for `openpyxl`; LibreOffice for `liteparse` |
+| Legacy spreadsheet — `.xls` | `word`, `docling` | `parsecraft[word]` (preferred) or `parsecraft[docling]` |
+| Deck — `.pptx` | `word`, `liteparse`, `pymupdf` | `parsecraft[word]` (preferred); LibreOffice; `parsecraft[pymupdf]` (**AGPL**) |
+| Legacy deck — `.ppt` | `word`, `docling` | `parsecraft[word]` (preferred) or `parsecraft[docling]` |
+| OpenDocument — `.odt` | `liteparse` | the **LibreOffice** system binary |
+| RTF — `.rtf` | `liteparse` | the **LibreOffice** system binary |
+| EPUB — `.epub` | `pandoc` | the **Pandoc binary** |
+
+The **backend catalog** — licences, per-format limits, and what each engine does and does not extract — is in the [reference](https://jr2804.github.io/parsecraft/reference/backends/).
+
+## Optional dependencies
+
+The base install is self-sufficient for the routing pipeline; the extras carry
+the heavy engines. Every extra installs alongside the others — none of them
+excludes another.
+
+| Extra | Adds | Costs |
+| ----- | ---- | ----- |
+| `parsecraft[word]` | the in-process office reader — the whole office family, legacy binary forms included | one pip wheel; no system binary, no models, no GPU |
+| `parsecraft[docling]` | layout-, table- and reading-order-aware parsing (PDF, HTML, DOC, DOCX, PPT, XLS) | `docling-rs` (MIT), an **AVX2 CPU**, and ~1.4 GB of layout models for PDF |
+| `parsecraft[pymupdf]` | fast native extraction for PDF, DOCX and PPTX | PyMuPDF — **AGPL-3.0-or-commercial** |
+| `parsecraft[mineru]` | the native MinerU2.5 VLM (PDF) | torch + transformers, a ~2.3 GiB checkpoint, and `PARSECRAFT_MINERU=1` |
+| `parsecraft[ocr]` | the four GPU OCR/VLM backends (PDF, JPEG, PNG) | torch + transformers, and a GPU |
+| `parsecraft[surya]` | the Surya OCR/VLM backend | torch + transformers, a GPU, and `--accept-license` for the weights |
+| `parsecraft[web]` | `trafilatura` readability extraction for HTML | httpx + trafilatura |
+| `parsecraft[pdf-full]` | PyMuPDF **and** the MinerU VLM in one name | AGPL + torch |
+| `parsecraft[vllm]` | the vLLM accelerator for the OCR backends | Linux/WSL2 only |
+
+Two backends want a **system binary** instead of a wheel: `pandoc` (the Pandoc
+binary) and `liteparse` (LibreOffice — only its office formats need it; its PDF
+and image paths do not). One is bring-your-own: `marker` declares no extra, so
+your own dependency graph installs `marker-pdf`.
 
 ## OCR/VLM models
 
@@ -63,35 +86,58 @@ need `--accept-license` on install — check before commercial deployment.
 | `ocr-tesseract` | Tesseract engine (OS binary, `eng` + `deu`) | Apache-2.0 (tessdata) | base install | CPU only |
 | `mineru` | MinerU2.5-Pro (`opendatalab/MinerU2.5-Pro-2605-1.2B`) | Apache-2.0 | `mineru` | 4.0 GB (GPU optional) |
 
-## Install and Quick Start
-
-Install the released package and list the available backends:
+## Install
 
 ```bash
 uv add parsecraft      # or: pip install parsecraft
 uv run parsecraft backends
 ```
 
-First release: `2026.9.2`. The current version is on
-[PyPI](https://pypi.org/project/parsecraft/).
+Python 3.13 (GIL build) or 3.14+. The core is supported on the free-threaded
+`3.14t` build too, but individual extras publish no free-threaded wheel for
+macOS or Windows — check the availability table before choosing a free-threaded
+host.
 
-Building from a source checkout, running the test suite, and working on the
-codebase are covered in the [development setup](https://jr2804.github.io/parsecraft/development/setup/).
+Building from a source checkout, running the test suite, and working on the codebase are covered in the [development setup](https://jr2804.github.io/parsecraft/development/setup/).
+
+## Convert a document
+
+```bash
+uv run parsecraft convert REPORT.pdf --output report.md
+```
+
+The Markdown projection of the typed IR — the same chunks, projected deterministically:
+
+```markdown
+<!-- page 1 -->
+
+# Release notes
+
+ParseCraft reads a document and emits typed chunks.
+
+- one workflow
+- one output format
+```
+
+`--json` emits the IR itself, `--assets-dir` writes the document's figures to
+files, and `--backend <name>` leads with that backend instead of letting the
+router choose.
 
 ## CLI
 
 | Command | Description |
 | ------- | ----------- |
+| `parsecraft convert SOURCE` | Convert a document through the auto-mode pipeline |
+| `parsecraft inspect SOURCE` | Analyze a source and preview the routing decision |
 | `parsecraft backends` | List registered backends; load warnings go to stderr |
 | `parsecraft backends --json` | Emit backend descriptors as JSON |
+| `parsecraft judges` | List the built-in judge providers and their model tokens |
+| `parsecraft models list` | Inspect the pinned model-asset cache |
+| `parsecraft benchmark` | Benchmark eligible backends over local documents (offline) |
+| `parsecraft cache` | Inspect or clear the content-addressed conversion cache |
 | `parsecraft config check` | Validate the effective configuration |
 | `parsecraft config show` | Show the resolved configuration with provenance |
 | `parsecraft --version` (`-v`) | Print the package version |
-
-```bash
-uv run parsecraft backends
-# No backends registered.        (no third-party backend installed yet)
-```
 
 See the [CLI reference](https://jr2804.github.io/parsecraft/reference/cli/) for
 every command, flag, exit code, and environment variable.
@@ -137,8 +183,8 @@ source document → backend (analyze / convert) → typed IR → Markdown projec
 
 Continue with the [architecture overview](https://jr2804.github.io/parsecraft/architecture/overview/),
 the [IR model](https://jr2804.github.io/parsecraft/architecture/ir/), the
-[backend catalog](https://jr2804.github.io/parsecraft/reference/backends/), and
-the [backend authoring guide](https://jr2804.github.io/parsecraft/guides/backend-authoring/).
+[backend catalog](https://jr2804.github.io/parsecraft/reference/backends/), and the
+[backend authoring guide](https://jr2804.github.io/parsecraft/guides/backend-authoring/).
 
 ## Documentation
 
