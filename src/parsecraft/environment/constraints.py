@@ -31,7 +31,10 @@ def constraints_from_environment(
 
     ``engines`` overrides the probed external-engine set, so a caller can
     restrict which engine-backed backends are eligible without re-probing the
-    host (``None`` keeps the probe's answer). ``backend_options`` are per-backend
+    host (``None`` keeps the probe's answer). An override is a restriction, not
+    a host fact: the constraints record that, so the exclusion message says the
+    engine is "not provisioned for this run" instead of claiming the host does
+    not have it. ``backend_options`` are per-backend
     constructor options spread into ``BackendConfig.options`` at dispatch (e.g.
     ``{"mineru": {"effort": "high"}}``) and are part of the cache key.
     """
@@ -43,6 +46,11 @@ def constraints_from_environment(
         vram_budget_gb=environment.vram_budget_gb,
         gpu_usable=environment.gpu_usable,
         engines=environment.engines if engines is None else frozenset(engines),
+        # The probe's own answer is a HOST FACT, so a dropped engine may be
+        # reported as "not installed on this host". A caller's override is a
+        # restriction, and the same engine is then merely not provisioned for
+        # the run — the message follows the fact (issue #11).
+        engines_probed=engines is None,
         cached_assets=set(environment.cached_assets),
         max_passes=max_passes,
         allow_ocr=allow_ocr,

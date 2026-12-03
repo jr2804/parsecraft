@@ -80,6 +80,18 @@ identical plan.
   because the missing engine is the one fact that would admit the backend
   (an OS package). The host lookup mirrors the backend's own
   (`environment/probe.py`), so the gate and the backend cannot disagree.
+- **The engine exclusion may claim the HOST only when the host was probed.**
+  `constraints.engines_probed` records whether the engine set is the probe's
+  answer (a fact) or a configuration's declaration (an intent), and
+  `rules.engine_exclusion_detail` is the one owner of the wording: a probed
+  set may say "the X engine is not installed on this host" (the probe looked
+  and did not find it), while a declared set may only say "the X engine is
+  not provisioned for this run" (the run never looked, so the host's state
+  is unknown — claiming otherwise sends an operator to install what they
+  already have; upstream issue #11). The flag is REPORTING-ONLY: it shapes
+  the explanation, not the plan, so it stays out of the conversion cache key
+  (`RoutingConstraints.REPORTING_ONLY`) — a wording change must not
+  invalidate every cached artifact.
 - **A backend that needs an engine for THIS source is not dependency-free
   for it** (the judge's NATIVE tier): such a backend is ranked among the
   parsers, never over one that reads the format in-process. It is a

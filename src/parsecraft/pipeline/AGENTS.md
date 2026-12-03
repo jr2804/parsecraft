@@ -134,7 +134,10 @@ a `DocumentResult` with `TraceEntry` records — no silent drops.
   is OUT (a deadline changes how long we wait, not what a success contains),
   `cancellation` is OUT (a control channel — a fully cancelled run stores
   nothing). Only non-default bounds enter the material, so `RequestOptions()`
-  yields today's exact digest bit-for-bit.
+  yields today's exact digest bit-for-bit. The constraint segment drops the
+  REPORTING-ONLY fields (`RoutingConstraints.REPORTING_ONLY`): they shape the
+  EXPLANATION of a drop, not the plan, so keying them would invalidate every
+  cached artifact whenever the wording changed.
 
 ## Verification
 

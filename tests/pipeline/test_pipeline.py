@@ -1192,6 +1192,20 @@ def test_uncached_default_digest_is_pinned(monkeypatch: pytest.MonkeyPatch) -> N
     assert digest == "26194e6e5cd75ed3e5b297ce3e6507a4c959da0c50cd68b3ab19136b3fa02565"
 
 
+def test_the_reporting_only_constraints_stay_out_of_the_cache_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A change in how a drop is REPORTED must not invalidate cached artifacts.
+
+    ``engines_probed`` shapes the exclusion MESSAGE, not the plan: it changes
+    no eligibility, no backend choice and no output. Keying it would throw
+    every cached artifact away for a wording change.
+    """
+    registry = make_registry(monkeypatch)
+    add_stub(registry, make_descriptor("native-a"))
+    probed = _cache_key(make_source(), registry, make_constraints(engines_probed=True), None)
+    unprobed = _cache_key(make_source(), registry, make_constraints(engines_probed=False), None)
+    assert probed == unprobed
+
+
 def test_native_version_bump_changes_the_cache_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """0.1.2 → 0.1.3 decoder/output changes must not reuse 0.1.2-cached documents."""
     old = BackendDescriptor(name="native-text", version="0.1.2", capabilities=make_caps())

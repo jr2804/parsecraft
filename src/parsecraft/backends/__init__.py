@@ -27,7 +27,7 @@ from parsecraft.backends.protocol import (
     PageSignal,
     SourceDocument,
 )
-from parsecraft.backends.registry import ENTRY_POINT_GROUP, BackendRegistry, default_registry
+from parsecraft.backends.registry import ENTRY_POINT_GROUP, BackendRegistry, declared_engines, default_registry
 
 __all__ = [
     "ENTRY_POINT_GROUP",
@@ -53,5 +53,6 @@ __all__ = [
     "PageSignal",
     "SourceDocument",
     "coerce_option_value",
+    "declared_engines",
     "default_registry",
 ]

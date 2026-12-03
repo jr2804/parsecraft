@@ -18,7 +18,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from importlib.metadata import entry_points
 from typing import Protocol, cast
 
@@ -211,6 +211,31 @@ class _ProbeModule(Protocol):
     def extra_present(self, group: str) -> bool:
         """Whether every import package of an extra resolves."""
         ...
+
+
+def declared_engines(descriptors: Iterable[BackendDescriptor]) -> frozenset[str]:
+    """Every external engine these backends declare, at either level.
+
+    The backend-level ``required_engine`` covers EVERY format a backend
+    claims; the format-scoped ``format_engines`` map adds the engines a
+    backend needs for ONE format only. The vocabulary of engine names is
+    therefore the UNION of the two, and it is DERIVED from the descriptors
+    — never hand-listed.
+
+    One owner, three consumers: the configuration validator accepts these
+    names, the host probe looks for exactly these, and the routing rules
+    compare against them. They cannot drift apart: a format-scoped engine
+    that the validator refused while the rules required it was issue #11
+    (the engine the routing rules require was the engine the configuration
+    key refused to name).
+    """
+    engines: set[str] = set()
+    for descriptor in descriptors:
+        capabilities = descriptor.capabilities
+        if capabilities.required_engine is not None:
+            engines.add(capabilities.required_engine)
+        engines.update(capabilities.format_engines.values())
+    return frozenset(engines)
 
 
 def _extra_installed(descriptor: BackendDescriptor) -> bool:

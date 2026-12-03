@@ -66,7 +66,15 @@ capabilities in `backends/` descriptors.
   a false positive routes a page into a pass that can only fail. A
   format-scoped engine (`capabilities.format_engines`) is probed too: the
   backend needs it for SOME of the formats it claims, so the host must have
-  it before that backend can answer those sources.
+  it before that backend can answer those sources. The set of names probed
+  is `backends.declared_engines` — the registry's own vocabulary, the same
+  set the configuration validator accepts, so a name the routing rules
+  require is a name the configuration can state (upstream issue #11).
+- **The probe's engine set is a HOST FACT; an override is a restriction.**
+  `constraints_from_environment` records which one it is
+  (`RoutingConstraints.engines_probed`): the probe's own answer may be
+  reported as "not installed on this host", while a caller's override may
+  not — the run never looked, so the host's state is unknown.
 - `EnvironmentInfo.ocr_backends` is the fact behind `allow_ocr`: the OCR
   harnesses this host can actually run, derived from the descriptors (`is_ocr`
   whose `optional_dependency_group` is installed, or whose required engine is

@@ -1100,8 +1100,27 @@ def test_a_missing_engine_is_named_in_the_degradation_reason() -> None:
 
     The engine case names the engine, because the remedy is one OS package. A
     generic "no eligible OCR backend" here would send the operator looking at
-    routing rules instead of at their host.
+    routing rules instead of at their host. The host is PROBED here — the
+    probe looked and did not find the engine — so the reason may name this
+    host (issue #11).
     """
+    signal = make_signal(1, text_chars=34)
+    analysis = make_analysis([signal], 1)
+    backends = [make_desc("native-text"), make_desc("ocr-tesseract", required_engine="tesseract")]
+
+    plan = plan_route(
+        analysis,
+        backends,
+        full_constraints(formats={"text/plain"}, installed_extras=set(), engines=frozenset(), engines_probed=True),
+    )
+    reason = plan.pages[0].reason
+
+    assert "the tesseract engine is not installed on this host" in reason
+    assert "no eligible OCR backend" not in reason
+
+
+def test_the_degradation_reason_claims_the_host_only_when_it_was_probed() -> None:
+    """A run that never probed the host may not report a host fact (issue #11)."""
     signal = make_signal(1, text_chars=34)
     analysis = make_analysis([signal], 1)
     backends = [make_desc("native-text"), make_desc("ocr-tesseract", required_engine="tesseract")]
@@ -1109,8 +1128,8 @@ def test_a_missing_engine_is_named_in_the_degradation_reason() -> None:
     plan = plan_route(analysis, backends, full_constraints(formats={"text/plain"}, installed_extras=set(), engines=frozenset()))
     reason = plan.pages[0].reason
 
-    assert "the tesseract engine is not installed on this host" in reason
-    assert "no eligible OCR backend" not in reason
+    assert "the tesseract engine is not provisioned for this run" in reason
+    assert "not installed on this host" not in reason
 
 
 def test_an_eligible_engine_leaves_the_degradation_reading_as_a_routing_fact() -> None:
@@ -1739,6 +1758,28 @@ def test_a_format_scoped_engine_is_refused_when_it_is_absent() -> None:
 
     with_engine = full_constraints(formats={office}, engines={"libreoffice"})
     assert exclusion(descriptor, with_engine) is None
+
+
+def test_the_engine_exclusion_claims_the_host_only_when_it_was_probed() -> None:
+    """The message must claim only what the run KNOWS (issue #11).
+
+    A probed engine set is the host's own answer: the probe looked and did
+    not find the binary, so the engine is missing FROM THIS HOST. A set that
+    carries no host facts — a configuration's declaration alone — knows
+    nothing about the host, and may only say the engine is not provisioned
+    for the run. Claiming the first when only the second is known sends an
+    operator to install what they already have.
+    """
+    office = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    descriptor = make_desc("liteparse", (office,), format_engines={office: "libreoffice"})
+
+    probed = exclusion(descriptor, full_constraints(formats={office}, engines=set(), engines_probed=True))
+    assert probed is not None
+    assert probed.detail == "the libreoffice engine is not installed on this host"
+
+    declared = exclusion(descriptor, full_constraints(formats={office}, engines=set()))
+    assert declared is not None
+    assert declared.detail == "the libreoffice engine is not provisioned for this run"
 
 
 def test_a_missing_format_scoped_engine_is_actionable() -> None:

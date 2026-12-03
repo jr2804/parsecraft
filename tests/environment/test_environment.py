@@ -408,6 +408,22 @@ def test_probe_falls_back_to_path_for_an_engine_without_its_own_discovery(monkey
     assert looked_up == ["ghost-engine"]
 
 
+def test_the_probe_asks_about_a_format_scoped_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The engine vocabulary is the registry's own, at BOTH levels (issue #11).
+
+    A backend that needs a binary for ONE of its formats declares it in the
+    format-scoped map, and the host must have it before that backend can
+    answer those sources — so the probe looks for it. The set it looks for is
+    the same set the configuration validator accepts, which is what keeps the
+    two from drifting apart.
+    """
+    _patch_entry_points(monkeypatch, [_descriptor("office-like", format_engines={"application/pdf": "libreoffice"})])
+    asked = _patch_engine_discovery(monkeypatch, {"libreoffice"}, found="/usr/bin/soffice")
+
+    assert probe_environment().engines == frozenset({"libreoffice"})
+    assert asked == ["libreoffice"]
+
+
 def test_probe_reports_each_required_engine_once(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_entry_points(
         monkeypatch,
@@ -565,10 +581,19 @@ def test_probe_is_deterministic_for_identical_inputs(monkeypatch: pytest.MonkeyP
     assert probe_environment() == probe_environment()
 
 
-def _descriptor(name: str, group: str | None = None, required_engine: str | None = None) -> BackendDescriptor:
+def _descriptor(
+    name: str,
+    group: str | None = None,
+    required_engine: str | None = None,
+    format_engines: dict[str, str] | None = None,
+) -> BackendDescriptor:
     return BackendDescriptor(
         name=name,
-        capabilities=BackendCapabilities(optional_dependency_group=group, required_engine=required_engine),
+        capabilities=BackendCapabilities(
+            optional_dependency_group=group,
+            required_engine=required_engine,
+            format_engines=format_engines or {},
+        ),
     )
 
 

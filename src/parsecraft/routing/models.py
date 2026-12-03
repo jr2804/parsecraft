@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import ClassVar
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -97,6 +98,13 @@ class RoutingConstraints(BaseModel):
     format restriction.
     """
 
+    #: Fields that shape the EXPLANATION of a drop, not the plan: they change
+    #: no eligibility, no backend choice and no output, so they stay OUT of the
+    #: conversion cache key. A change in how a drop is reported must not
+    #: invalidate every cached artifact — the same reason the request-bounds
+    #: segment is omitted when it is empty.
+    REPORTING_ONLY: ClassVar[tuple[str, ...]] = ("engines_probed",)
+
     formats: set[str] = Field(default_factory=set)
     installed_extras: set[str] = Field(default_factory=set)
     #: VRAM the runtime can actually use (0.0 when no usable GPU: see
@@ -110,6 +118,15 @@ class RoutingConstraints(BaseModel):
     #: candidate declaring ``required_engine`` is dropped unless its engine is
     #: in here; every other candidate is unaffected.
     engines: frozenset[str] = Field(default_factory=frozenset)
+    #: Whether ``engines`` carries the HOST's PROBED engine set (a fact) rather
+    #: than a configuration's declaration (an intent). It decides the exclusion
+    #: MESSAGE, because the two answer different questions: a probed set may say
+    #: "not installed on this host" (the probe looked and did not find it),
+    #: while a declared set may only say "not provisioned for this run" (the
+    #: run never looked, so the host's state is unknown — claiming otherwise
+    #: would send an operator to install what they already have). Issue #11:
+    #: the message claimed a host fact the configuration path never probed.
+    engines_probed: bool = False
     #: Asset ids ("model_id@revision") verified present in the managed cache
     #: (mirrors ``EnvironmentInfo.cached_assets``). Offline excludes DOWNLOADS,
     #: not assets (pc-m0k): a candidate whose declared model asset is verified

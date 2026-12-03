@@ -12,7 +12,8 @@ registration + Python entry points) without editing this package.
 
 - `protocol.py` — public protocol + request/result/descriptor models.
 - `registry.py` — `BackendRegistry`, `default_registry`,
-  `ENTRY_POINT_GROUP`, and the `suffixes()`/`suffixes_for()` projection.
+  `ENTRY_POINT_GROUP`, the `suffixes()`/`suffixes_for()` projection, and
+  `declared_engines()` (the engine vocabulary, one owner).
 - `errors.py` — `BackendError` hierarchy incl. recorded `BackendLoadError`,
   `DependencyUnavailableError` (the extra is not installed),
   `UnsupportedDependencyVersionError` (installed, wrong range) and
@@ -73,6 +74,16 @@ registration + Python entry points) without editing this package.
   when its extra is absent, and the caller's explicit choice (`--backend X`)
   still wins. The per-format twin of `PREFERRED_BACKENDS` (an intent's
   preferred reader).
+- **The ENGINE VOCABULARY has one owner** (`registry.declared_engines`): the
+  backend-level `required_engine` and every format-scoped `format_engines`
+  value, unioned and DERIVED from the descriptors — never hand-listed. The
+  configuration validator accepts exactly this set, the host probe looks for
+  exactly this set, and the routing rules compare against it. They cannot
+  drift apart, and a name the rules REQUIRE is a name the configuration
+  ACCEPTS (upstream issue #11: the validator read the backend level only, so
+  it refused the format-scoped engine — LibreOffice — that the rules compared
+  against, and a consumer forwarding the probed engine set got a `ConfigError`
+  on every parse).
 - Discovery is lazy and never raises: at most one metadata scan per registry
   instance; a broken plugin is recorded in `registry.load_errors`, and
   callers (CLI) MUST surface those — silent omission is a bug.

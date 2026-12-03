@@ -23,7 +23,7 @@ from parsecraft.backends.liteparse.liteparse import LIBREOFFICE_ENGINE, find_lib
 from parsecraft.backends.ocr._models import TESSERACT_ENGINE, TESSERACT_ENV
 from parsecraft.backends.ocr.tesseract import find_tesseract_cmd
 from parsecraft.backends.protocol import BackendDescriptor, ModelAssetDescriptor
-from parsecraft.backends.registry import BackendRegistry
+from parsecraft.backends.registry import BackendRegistry, declared_engines
 from parsecraft.environment.models import EnvironmentInfo
 from parsecraft.routing.rules import is_ocr
 
@@ -130,11 +130,14 @@ def probe_environment() -> EnvironmentInfo:
     # description, and short-circuiting it would make the probe result depend
     # on the host's GPU presence rather than the installed torch build.
     cuda_note = cuda_runtime_note()
-    required_engines = {d.capabilities.required_engine for d in descriptors if d.capabilities.required_engine is not None}
-    # A format-scoped engine is required too: the backend needs it for SOME of
-    # the formats it claims, so the host has to have it before that backend can
-    # answer those sources.
-    required_engines |= {engine for d in descriptors for engine in d.capabilities.format_engines.values()}
+    # Both levels count: the backend-level engine covers every format the
+    # backend claims, and a format-scoped engine covers the formats it names
+    # (the backend needs it for SOME of them, so the host has to have it
+    # before that backend can answer those sources). The vocabulary is the
+    # registry's own — the same set the configuration validator accepts
+    # (``backends.declared_engines``), so a name the rules require can never
+    # be refused by the configuration (issue #11).
+    required_engines = declared_engines(descriptors)
     required_assets = [d.capabilities.model_asset for d in descriptors if d.capabilities.model_asset is not None]
     engines = _detect_engines(required_engines)
     return EnvironmentInfo(

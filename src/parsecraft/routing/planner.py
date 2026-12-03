@@ -21,6 +21,7 @@ from parsecraft.routing.rules import (
     can_degrade_to_native,
     classify_page,
     degradation_for,
+    engine_exclusion_detail,
     exclusion,
     extract_hints,
     extraction_tier,
@@ -399,7 +400,7 @@ def _ocr_unavailable_cause(backends: Sequence[BackendDescriptor], constraints: R
         }
     )
     if missing:
-        return f"the {', '.join(missing)} engine is not installed on this host"
+        return engine_exclusion_detail(missing, constraints)
     return "no eligible OCR backend (missing extras, OCR disabled, or no usable GPU)"
 
 

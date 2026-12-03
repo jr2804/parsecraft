@@ -82,7 +82,10 @@ with only its SHA-256 pin committed here.
 - `backends/test_registry.py`, `test_example_backend.py`,
   `backends/test_ocr.py` — backend protocol, registry precedence, third-party
   example, OCR/VLM adapters (heavy stacks stubbed through `sys.modules`,
-  fully offline).
+  fully offline). `test_registry.py` also pins the ENGINE VOCABULARY
+  (`declared_engines`: the backend-level engine and every format-scoped one,
+  unioned) — the set the configuration accepts and the host probe looks for
+  is this set, so it is pinned in one place.
 - `routing/test_classifier.py`, `providers/test_pdfinspector.py` — the OCR-need
   classifier seam and its pdf-inspector provider (`pdf_inspector` stubbed
   through `sys.modules`; the live 1-based indexing test skips without the

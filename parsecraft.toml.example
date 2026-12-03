@@ -32,7 +32,7 @@ timeout_s = 90.0
 [routing]
 preference = "balanced"          # speed | balanced | quality
 allow_ocr = true                 # true/false = hard override; omit the key to derive
-engines = ["pandoc"]             # engine ids backends may require (see the docs tables)
+engines = ["pandoc"]             # engine ids to count as available (added to the host's probed set)
 preferred_backend = "docling"    # soft nudge — falls back silently if ineligible
 only_backend = ""                # "" = unset; a name here restricts to exactly that backend
 language = ""                    # "" = unset; scripting-language hint, e.g. "de"

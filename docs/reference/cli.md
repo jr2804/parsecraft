@@ -586,7 +586,7 @@ mapping. Keys not set keep the documented default.
 [routing]
 preference = "balanced"        # speed | balanced | quality
 allow_ocr = true               # omit the key to let eligibility derive it
-engines = ["pandoc"]           # required engine ids; unknown ids fail `config check`
+engines = ["pandoc"]           # engine ids to count as available; unknown ids fail `config check`
 preferred_backend = "docling"  # preference, not a permission: ineligible pages still route elsewhere
 # only_backend = "liteparse"   # pin every page; unknown names fail `config check`
 [routing.backend_options.docling]
@@ -597,7 +597,7 @@ do_ocr = false                 # forwarded verbatim; keys are backend-owned (pc-
 | --- | ---- | ------- | ----- |
 | `preference` | string | `balanced` | `speed`, `balanced`, or `quality`; orders eligible candidates, never admits one |
 | `allow_ocr` | bool | unset | Key absent = no override (eligibility derives it); `false` forbids OCR backends |
-| `engines` | string list | `[]` | Required engine ids (e.g. `pandoc`, `tesseract`); an unknown id is a `config check` error |
+| `engines` | string list | `[]` | Engine ids to count as AVAILABLE (e.g. `pandoc`, `tesseract`, `libreoffice`): declarations are added to the host's probed engine set, so an engine the probe cannot see still counts. The accepted ids are the registry's own vocabulary at both levels (a backend-level engine and every format-scoped one); an unknown id is a `config check` error |
 | `preferred_backend` | string | unset | Move this backend to the front where it is eligible; empty string = unset |
 | `only_backend` | string | unset | Pin every page to one backend; empty string = unset |
 | `backend_options.<backend>` | table | `{}` | Forwarded verbatim into that backend's options (part of the conversion-cache key); option keys are backend-owned and validated at first conversion, not here |
@@ -609,6 +609,12 @@ do_ocr = false                 # forwarded verbatim; keys are backend-owned (pc-
 Deliberately absent (derived per run, never configured): `formats` (from the
 source media type), `installed_extras` (from the registry), `cached_assets`
 (from the asset cache), `offline` (a top-level key).
+
+The HOST's engine facts are not configured either: a library consumer passes
+them to `RoutingSettings.routing_constraints(installed_engines=...)` — the
+counterpart of `installed_extras` — and the configured `engines` are added to
+them, so a forwarded probe answer is accepted and a declaration can add an
+engine the probe cannot see.
 
 #### `parsecraft config check`
 

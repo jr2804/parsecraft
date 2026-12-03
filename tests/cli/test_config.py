@@ -301,6 +301,41 @@ def test_routing_constraints_keeps_allow_ocr_derivation_and_offline_override() -
     assert overridden.offline is False
 
 
+def test_routing_constraints_accepts_a_format_scoped_engine() -> None:
+    """The accepted vocabulary is the registry's own, at both levels (issue #11).
+
+    The engine the routing rules REQUIRE must be a name the configuration
+    ACCEPTS: the validator used to read the backend-level engine only, so a
+    format-scoped engine (an office backend's LibreOffice) was refused while
+    the rules compared against it.
+    """
+    settings = config.RoutingSettings(engines=["libreoffice"])
+    constraints = settings.routing_constraints(installed_extras=set(), formats=set())
+    assert constraints.engines == frozenset({"libreoffice"})
+
+
+def test_routing_constraints_carries_the_host_engines() -> None:
+    """The host's engine facts are the base; a declaration adds to them.
+
+    The configuration path is the one public construction path for
+    config-driven routing, and it could not carry the host's engine facts at
+    all: a consumer forwarding the probed set was refused by the validator,
+    and a consumer declaring nothing had every engine-backed backend dropped
+    with a message about a host it never probed (issue #11).
+    """
+    settings = config.RoutingSettings(engines=["libreoffice"])
+    constraints = settings.routing_constraints(installed_extras=set(), formats=set(), installed_engines={"pandoc", "tesseract"})
+    assert constraints.engines == frozenset({"libreoffice", "pandoc", "tesseract"})
+    assert constraints.engines_probed is True
+
+
+def test_routing_constraints_without_host_engines_claims_no_host_fact() -> None:
+    """No host facts in, no host fact claimed: the run never looked."""
+    constraints = config.RoutingSettings().routing_constraints(installed_extras=set(), formats=set())
+    assert constraints.engines == frozenset()
+    assert constraints.engines_probed is False
+
+
 def test_routing_constraints_rejects_unknown_backend(tmp_path: Path) -> None:
     settings = config.RoutingSettings(preferred_backend="no-such-backend")
     with pytest.raises(ConfigError, match="routing.preferred_backend") as excinfo:
@@ -338,6 +373,14 @@ def test_config_check_rejects_unknown_routing_backend(tmp_path: Path) -> None:
     assert result.exit_code == 1
     assert "routing.preferred_backend" in _text(result)
     assert "no-such-backend" in _text(result)
+
+
+def test_config_check_accepts_a_format_scoped_engine(tmp_path: Path) -> None:
+    """A declared engine the registry knows is valid configuration (issue #11)."""
+    path = _project_file(tmp_path, '[routing]\nengines = ["libreoffice"]\n')
+    result = runner.invoke(app, ["config", "check", "--config-file", str(path)])
+    assert result.exit_code == 0
+    assert "Configuration is valid." in _text(result)
 
 
 def test_config_check_rejects_unknown_routing_engine(tmp_path: Path) -> None:

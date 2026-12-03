@@ -37,7 +37,15 @@ Markdown as a deterministic projection.
   `RoutingSettings.routing_constraints()` is the one
   config→`RoutingConstraints` construction path (library consumers must not
   re-derive the mapping), and backend/engine name validation lives there
-  because `config/` cannot import the registry. Schema changes to
+  because `config/` cannot import the registry. The engine names it accepts
+  are the registry's own vocabulary at BOTH levels (`required_engine` and
+  every `format_engines` value — `backends.declared_engines`), and the
+  method carries the HOST's engine facts (`installed_engines`, the
+  counterpart of `installed_extras`): the configured names are DECLARATIONS
+  that count as available and are added to the host's set, never a
+  replacement of it (upstream issue #11 — the key could not name a
+  format-scoped engine at all, and the set it produced replaced the host's
+  facts instead of extending them). Schema changes to
   `ParsecraftConfig` must keep `parsecraft.toml.example` in the project root
   in sync (rule owned by `config/AGENTS.md`; guard test in
   `tests/cli/test_config.py`). `config.py` also owns the run-scoped

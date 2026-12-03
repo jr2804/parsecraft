@@ -167,7 +167,8 @@ in the tree.
     then cannot run.
 13. **Engine presence is a host fact, generally named.**
     `BackendDescriptor.required_engine: str | None` plus
-    `EnvironmentInfo.engines: frozenset[str]` (probed; `tesseract` only today),
+    `EnvironmentInfo.engines: frozenset[str]` (probed; the registry's own
+    vocabulary at both levels — see the amendment below),
     with one `is_hard_eligible` condition: a backend declaring a required engine
     is ineligible when that engine is absent. This is the `gpu_usable` /
     `installed_extras` pattern — a probe fact flowing to one eligibility check —
@@ -177,6 +178,20 @@ in the tree.
     member; it is deliberately **not** migrated here. (The docling LibreOffice
     path this decision once named was removed with the docling.rs engine
     swap, pc-wl3.4 — docling.rs parses office formats natively.)
+    **Amended 2026-12-03 (upstream issue #11):** the engine NAME VOCABULARY
+    is now derived from the registry at BOTH levels — the backend-level
+    `required_engine` and every format-scoped `capabilities.format_engines`
+    value — and it has one owner (`backends.declared_engines`). The
+    configuration validator accepts exactly that set, the host probe looks
+    for exactly that set, and the routing rules compare against it: they
+    cannot drift apart, and a name the rules REQUIRE is a name the
+    configuration ACCEPTS. The decision's principle is unchanged — the
+    engine is still a generic host fact, still probed, still no backend name
+    special-cased — what changed is that the vocabulary is now the
+    registry's own instead of the backend level alone. The same amendment
+    adds the fact that says whether the engine set was PROBED at all
+    (`RoutingConstraints.engines_probed`): the exclusion message may claim
+    the host only when the host was asked.
 14. **The base gains `Pillow` alongside `pypdfium2`.** It is pypdfium2's own
     documented bridge to encoded images (`to_pil`), already a dependency of the
     OCR extras and docling, and licence-permissive; hand-rolling an image encoder

@@ -22,6 +22,7 @@ from parsecraft.backends import (
     ConversionRequest,
     DocumentBackend,
     SourceDocument,
+    declared_engines,
     default_registry,
 )
 from parsecraft.backends import DependencyUnavailableError as public_error
@@ -340,6 +341,25 @@ def test_descriptor_serializes_without_factory() -> None:
 
 
 # ── Process-wide registry ──────────────────────────────────────────────────────
+
+
+def test_declared_engines_unions_both_levels() -> None:
+    """The engine vocabulary is the registry's own, at BOTH levels (issue #11).
+
+    A backend-level engine covers every format the backend claims; a
+    format-scoped engine covers the formats it names. The vocabulary is the
+    union of the two, and it is the SAME set the configuration validator
+    accepts and the host probe looks for — a name the routing rules require
+    can never be refused by the configuration.
+    """
+    backend_level = BackendDescriptor(name="pandoc-like", capabilities=BackendCapabilities(required_engine="pandoc"))
+    format_scoped = BackendDescriptor(
+        name="office-like",
+        capabilities=BackendCapabilities(format_engines={"application/vnd.oasis.opendocument.text": "libreoffice"}),
+    )
+    assert declared_engines([backend_level, format_scoped]) == frozenset({"pandoc", "libreoffice"})
+    assert declared_engines([backend_level]) == frozenset({"pandoc"})
+    assert declared_engines([]) == frozenset()
 
 
 def test_default_registry_is_the_shared_singleton() -> None:

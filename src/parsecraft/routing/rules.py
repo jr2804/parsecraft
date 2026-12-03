@@ -200,12 +200,32 @@ def exclusion(
     # name is special-cased (ADR-0008 decision 13).
     elif capabilities.required_engine is not None and capabilities.required_engine not in constraints.engines:
         if assume is not EligibilityReason.ENGINE_MISSING:
-            found = _exclusion(descriptor, EligibilityReason.ENGINE_MISSING, f"the {capabilities.required_engine} engine is not installed on this host")
+            found = _exclusion(descriptor, EligibilityReason.ENGINE_MISSING, engine_exclusion_detail([capabilities.required_engine], constraints))
     else:
         engine = format_engine(descriptor, constraints.formats)
         if engine is not None and engine not in constraints.engines and assume is not EligibilityReason.ENGINE_MISSING:
-            found = _exclusion(descriptor, EligibilityReason.ENGINE_MISSING, f"the {engine} engine is not installed on this host")
+            found = _exclusion(descriptor, EligibilityReason.ENGINE_MISSING, engine_exclusion_detail([engine], constraints))
     return found
+
+
+def engine_exclusion_detail(engines: Collection[str], constraints: RoutingConstraints) -> str:
+    """One sentence naming the engines this run could not use — only what is known.
+
+    A PROBED engine set is the host's own answer: the probe looked and did
+    not find the binary, so the engine is genuinely not installed here. A set
+    that carries no host facts — a configuration's declaration alone — cannot
+    make that claim, because the run never looked: the engine is merely not
+    PROVISIONED for it. The two sentences are different facts, and claiming
+    the first when only the second is known sends an operator to install
+    what they already have (issue #11).
+
+    One owner for the wording, because the exclusion detail and the
+    degradation reason report the same cause in different sentences.
+    """
+    listed = ", ".join(sorted(engines))
+    if constraints.engines_probed:
+        return f"the {listed} engine is not installed on this host"
+    return f"the {listed} engine is not provisioned for this run"
 
 
 def format_engine(descriptor: BackendDescriptor, formats: Collection[str] | None) -> str | None:

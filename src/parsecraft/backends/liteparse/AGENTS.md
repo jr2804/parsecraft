@@ -68,3 +68,19 @@ PDF and image paths must stay eligible on a host without LibreOffice.
 - **No caption.** LiteParse supplies none for an extracted image, so the
   `FIGURE` chunk's content is empty; the chunk still exists, because a
   consumer attaches the image by id.
+- **The office path's FIRST conversion is slow, and the engine's error says
+  the wrong thing** (reported 2026-12-03, upstream issue #11; Windows 11,
+  LibreOffice 26.8.3.1). LiteParse creates a FRESH LibreOffice profile per
+  conversion, and the first `soffice` run against a cold profile took
+  **552 s** against 6.5 s with the profile already initialised. LiteParse
+  gives up long before that and reports `conversion error: LibreOffice
+  conversion succeeded but output PDF not found` — the conversion did NOT
+  succeed and no PDF existed yet: the sentence is the ENGINE's and it names
+  the wrong cause. What a consumer may conclude: this failure means "the
+  conversion did not finish (or produced no output)", never "a successful
+  conversion lost its output". The remedy is a REUSABLE profile (the engine's
+  own business: it makes the office path ~6 s instead of ~552 s); until then
+  the office path wants a REASONABLE DEADLINE (`--timeout-s`), and the
+  router prefers the in-process office reader anyway — `word` is the office
+  family's preferred backend (`PREFERRED_BACKENDS_BY_FORMAT`), and this
+  backend is the heavier alternative, not the intended lead.

@@ -8,7 +8,7 @@ pure rendering helpers they use.
 from __future__ import annotations
 
 import json
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -17,7 +17,7 @@ from typing import cast
 from pydantic import BaseModel, Field, ValidationError
 from pydantic_settings import SettingsConfigDict
 
-from parsecraft.backends import default_registry
+from parsecraft.backends import declared_engines, default_registry
 from parsecraft.cli.args import APP_NAME_UPPERCASE
 from parsecraft.config import (
     ConfigCheckReport,
@@ -108,6 +108,11 @@ class RoutingSettings(BaseModel):
       eligibility derivation decide"; it is distinguishable from ``false``
       (TOML booleans only bind ``true``/``false``, so an explicit false never
       collapses into None).
+    - ``engines`` names the engines to COUNT AS AVAILABLE (declarations), not
+      the engines the host has: the host's probed set is the base and the
+      declarations are added to it (issue #11 — the key could not name a
+      format-scoped engine at all, and the set it produced REPLACED the host's
+      facts instead of extending them).
     - ``preferred_backend``/``only_backend`` normalize ``""`` to ``None`` (an
       empty name is no name); this normalization is deliberate and documented.
     - ``backend_options`` values stay scalar and are forwarded VERBATIM into
@@ -137,6 +142,7 @@ class RoutingSettings(BaseModel):
         formats: set[str],
         cached_assets: frozenset[str] = frozenset(),
         offline: bool | None = None,
+        installed_engines: Collection[str] | None = None,
     ) -> RoutingConstraints:
         """Build a valid ``RoutingConstraints`` from this section (pc-8qc).
 
@@ -147,6 +153,20 @@ class RoutingSettings(BaseModel):
         mapping. Unknown backend names (``preferred_backend``/``only_backend``)
         and unknown engine ids (``engines``) raise :class:`ConfigError` naming
         the key and the accepted set — never a silent fallback.
+
+        ``installed_engines`` carries the HOST's engine facts (the probe's
+        answer, the counterpart of ``installed_extras``) and is the mirror of
+        the CLI's own bridge: the configuration path could not express an
+        engine at all, so a consumer that forwarded the probed set was
+        refused by the validator and a consumer that declared nothing had
+        every engine-backed backend dropped with a message about the host it
+        never probed (issue #11).
+
+        The configured ``engines`` are DECLARATIONS — engines to count as
+        available — and the host's facts are the base: the effective set is
+        their union, so a declaration adds an engine the probe cannot see (an
+        engine outside PATH, the way ``probe.ENGINE_DECLARATIONS`` counts one)
+        and the host's probed engines are never dropped by it.
         """
         backend_names, engine_ids = _registered_names()
         _check_names("preferred_backend", self.preferred_backend, backend_names)
@@ -154,11 +174,16 @@ class RoutingSettings(BaseModel):
         for engine in self.engines:
             if engine not in engine_ids:
                 raise ConfigError(_unknown_name_error("routing.engines", engine, sorted(engine_ids)))
+        host_engines = frozenset(installed_engines) if installed_engines is not None else frozenset()
         kwargs: dict[str, object] = {
             "formats": formats,
             "installed_extras": installed_extras,
             "cached_assets": cached_assets,
-            "engines": frozenset(self.engines),
+            "engines": frozenset(self.engines) | host_engines,
+            # Host facts present → a dropped engine may be reported as missing
+            # from THIS host; absent → the run never looked, and the message
+            # says so instead of claiming a host fact.
+            "engines_probed": installed_engines is not None,
             "max_passes": self.max_passes,
             "vram_budget_gb": self.vram_budget_gb,
             "gpu_usable": self.gpu_usable,
@@ -306,11 +331,17 @@ def routing_settings_errors(settings: RoutingSettings) -> list[str]:
 
 
 def _registered_names() -> tuple[set[str], set[str]]:
-    """Backend names and declared engine ids the registry knows about."""
+    """Backend names and declared engine ids the registry knows about.
+
+    The engine ids are the registry's own vocabulary at BOTH levels — the
+    backend-level ``required_engine`` and every format-scoped
+    ``format_engines`` value — so a name the routing rules require is a name
+    the configuration accepts. A validator that read only the backend level
+    refused the format-scoped engines the rules compare against (issue #11).
+    """
     descriptors = default_registry.list_backends()
     backend_names = {descriptor.name for descriptor in descriptors}
-    engine_ids = {descriptor.capabilities.required_engine for descriptor in descriptors if descriptor.capabilities.required_engine is not None}
-    return backend_names, engine_ids
+    return backend_names, set(declared_engines(descriptors))
 
 
 def _unknown_name_error(key: str, value: str, accepted: list[str]) -> str:

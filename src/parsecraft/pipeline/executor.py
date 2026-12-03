@@ -422,8 +422,15 @@ def _bounds_segment(options: RequestOptions | None) -> str:
 
 
 def _canonical_constraints(constraints: RoutingConstraints) -> str:
-    """Deterministic JSON: stable key order, set-valued fields sorted."""
+    """Deterministic JSON: stable key order, set-valued fields sorted.
+
+    The REPORTING-ONLY fields are dropped: they shape the explanation of a
+    drop, not the plan, so keying them would invalidate every cached artifact
+    whenever the wording changed.
+    """
     dumped: dict[str, object] = constraints.model_dump(mode="json")
+    for name in type(constraints).REPORTING_ONLY:
+        dumped.pop(name, None)
     for name, field in type(constraints).model_fields.items():
         value = dumped.get(name)
         if get_origin(field.annotation) is set and isinstance(value, list):
