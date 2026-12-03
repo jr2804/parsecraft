@@ -55,6 +55,26 @@ def test_the_publish_still_needs_the_release_job() -> None:
     assert _needs(release, "publish-pypi") == ["release"]
 
 
+def test_the_docs_deploy_waits_for_its_artifact() -> None:
+    """The Pages artifact is CREATED and READ BACK through the API: the deploy waits.
+
+    The upload and the deploy are not atomic — the upload reported success
+    and the deploy found ZERO artifacts 21 ms later, so it refused to
+    publish (measured 2026-12-03, run 47106672512; a run that waited 324 ms
+    found it). The listing is eventually consistent, so the deploy waits for
+    the artifact to appear: a publish that fails and asks for a re-run is a
+    publish that failed. The wait reads the artifacts API, so the job needs
+    `actions: read` — and it must come BEFORE the deploy, not after it.
+    """
+    release = _RELEASE.read_text(encoding="utf-8")
+    block = _job_block(release, "deploy-docs")
+    assert "actions: read" in block
+    assert "actions/runs/${GITHUB_RUN_ID}/artifacts" in block
+    wait = block.index("github-pages")
+    deploy = block.index("actions/deploy-pages")
+    assert wait < deploy
+
+
 def _condition(text: str, job: str) -> str:
     """The job's `if:` expression, folded back into one string."""
     block = _job_block(text, job)

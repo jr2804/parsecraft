@@ -225,6 +225,19 @@ dispatch. Both publish through the same workflow and the same `github-pages`
 environment, and the workflow's concurrency group serializes them, so the two
 never deploy the site at the same time.
 
+**A failed Pages deploy is recoverable, and it fails in two known ways.** The
+site is published as an artifact that the upload step creates and the deploy
+step reads back through the API, and the two are not atomic: the listing is
+eventually consistent, so a deploy that starts too soon finds nothing.
+
+| Symptom | Cause | Remedy |
+| ------- | ----- | ------ |
+| `Found 0 artifact(s)` … `No artifacts named "github-pages" were found` | The deploy read the artifact list before the upload became visible (measured 2026-12-03, run `47106672512`: the upload reported success and the deploy found nothing 21 ms later; a run that waited 324 ms found it) | The deploy job now WAITS for the artifact to appear before it deploys. On an older workflow file, delete the run's artifacts and re-run the job |
+| `Multiple artifacts named "github-pages" were unexpectedly found` | A re-run of the deploy job uploads a SECOND artifact under the same name, and the deploy refuses to pick one of several | Delete the run's `github-pages` artifacts, then re-run the job — or dispatch a fresh run |
+
+Both are the operator's to fix, not the code's: the site build itself is the
+step that fails least (it is the two API round-trips around it that race).
+
 Two things belong to the release commit itself, before the workflow runs: the
 **unreleased** rows of the Upgrading table are stamped with the version being
 released (`| unreleased |` → `| <version> |` in

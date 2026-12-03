@@ -161,7 +161,10 @@ with only its SHA-256 pin committed here.
   the docs deploy must stay reachable WITHOUT the release job (the site is a
   published surface, and the README is its landing page), and the PyPI
   publish must stay bound to the release. The separation is invisible until a
-  reader meets a stale landing page, so it is pinned.
+  reader meets a stale landing page, so it is pinned. It also pins the
+  deploy's WAIT for the Pages artifact: the upload and the deploy are not
+  atomic, and a deploy that starts too soon finds no artifact and refuses to
+  publish (measured 2026-12-03, run `47106672512`).
 - `typing_consumer.py` — type-level consumer contract (checked by `ty`).
 - `benchmark/test_provenance.py` — the imported-commit resolver (pc-95c): the
   four shapes it must answer — an editable install in a work tree, an editable

@@ -309,6 +309,7 @@ jobs:
     # Observed 3-5 min (mise dev + docs build + pages deploy); 20 min bounds a hang.
     timeout-minutes: 20
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write
@@ -358,6 +359,39 @@ jobs:
       uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
       with:
         path: site/
+
+    - name: Wait for the artifact to become visible
+      # The Pages artifact is CREATED by the upload step above and READ BACK
+      # by the deploy step through the API, and the two are not atomic: the
+      # upload reported success and the deploy found ZERO artifacts 21 ms
+      # later, so it refused to publish (measured 2026-12-03, run
+      # 47106672512; a run that waited 324 ms found it). The listing is
+      # eventually consistent, so the deploy waits for the artifact to
+      # appear - a publish that fails and asks for a re-run is a publish that
+      # failed.
+      #
+      # A re-run of this job uploads a SECOND artifact under the same name,
+      # and the deploy refuses to pick one of several ("Multiple artifacts
+      # named github-pages were unexpectedly found"): the wait says so, and
+      # names the remedy (delete the run's artifacts, then re-run).
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        for _ in $(seq 1 20); do
+          count="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "github-pages")] | length')"
+          if [ "${count}" -gt 1 ]; then
+            echo "::error::this run holds ${count} github-pages artifacts (a re-run uploads another one) - delete the run's artifacts before re-running the deploy"
+            exit 1
+          fi
+          if [ "${count}" -eq 1 ]; then
+            echo "the github-pages artifact is visible"
+            exit 0
+          fi
+          sleep 3
+        done
+        echo "::error::the github-pages artifact never became visible"
+        exit 1
 
     - id: deployment
       uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e  # v4
