@@ -199,6 +199,13 @@ def _resolve(python: str) -> subprocess.CompletedProcess[str]:
         cwd=_PROJECT_ROOT,
         capture_output=True,
         text=True,
+        # The child's output is UTF-8 whatever the host's locale says: without
+        # an explicit encoding the parent's locale decodes it, and a non-UTF-8
+        # host (Windows cp1252, a C locale) raises UnicodeDecodeError on the
+        # first non-ASCII byte (Python's own EncodingWarning says so, and CI
+        # prints it on every cell of this job).
+        encoding="utf-8",
+        errors="replace",
         check=False,
         env=environment,
     )

@@ -123,6 +123,8 @@ def _git(git: str, directory: Path, *args: str) -> str | None:
             [git, "-C", str(directory), *args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=_GIT_TIMEOUT_S,
             check=False,
         )

@@ -121,6 +121,8 @@ def test_pipe_heavy_fixture_parses_well_under_one_second() -> None:
         [sys.executable, "-c", _GUARD_SCRIPT],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=60,
         cwd=root,
         check=True,

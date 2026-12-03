@@ -207,6 +207,8 @@ def test_package_imports_offline_without_heavy_runtimes() -> None:
         [sys.executable, "-c", _SCRIPT],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
@@ -227,6 +229,8 @@ def test_every_test_module_collects_without_heavy_packages() -> None:
         [sys.executable, "-c", _COLLECTION_SCRIPT],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"

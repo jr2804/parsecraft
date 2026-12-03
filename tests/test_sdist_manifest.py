@@ -70,6 +70,8 @@ def _ignore_source(relative: str) -> str | None:
         cwd=_ROOT,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if result.returncode != 0 or not result.stdout.strip():

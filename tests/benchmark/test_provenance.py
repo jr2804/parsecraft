@@ -234,6 +234,8 @@ def _git(repo: Path, *args: str) -> str:
         [_GIT, "-C", str(repo), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     )
     return result.stdout.strip()

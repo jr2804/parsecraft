@@ -233,6 +233,12 @@ def _run(args: tuple[str, ...], output_file: Path) -> tuple[int, str]:
         cwd=ROOT,
         capture_output=True,
         text=True,
+        # The CLI writes UTF-8 by its own output policy (a document's glyphs
+        # are the reason), so the parent's locale must not decode it: on a
+        # non-UTF-8 host the default decoding raises UnicodeDecodeError and
+        # the gate fails on the very output it asked for.
+        encoding="utf-8",
+        errors="replace",
         timeout=_TIMEOUT_S,
         check=False,
     )

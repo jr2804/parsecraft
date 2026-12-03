@@ -48,6 +48,9 @@ Universal defaults. Project-specific standards live in child AGENTS.md.
 - **DRY** — check before adding. Extract on third occurrence (Rule of Three).
 - **Redundant code** — remove dead branches, unreachable conditions, unused
   params/imports before finishing.
+- **Decoded subprocess output names UTF-8** (`encoding="utf-8"`,
+  `errors="replace"`), never the host locale: our children write UTF-8 (the
+  CLI forces it), and a cp1252 host must not fail on a document's glyphs.
 - **Duplication vs. abstraction** — prefer duplication over wrong premature
   abstraction.
 - **No forward-referenced default arguments** — `pyreorder` stepdown reorders

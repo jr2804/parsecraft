@@ -90,6 +90,8 @@ def wheel_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
         [uv, "build", "--wheel", "--out-dir", str(out_dir)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     assert proc.returncode == 0, f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"

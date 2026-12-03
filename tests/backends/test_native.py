@@ -357,6 +357,8 @@ print("CLASSIFICATION_IMPORTS_OK")
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
         env=env,
     )
@@ -771,6 +773,8 @@ print("NATIVE_IMPORTS_OK")
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
         env=env,
     )

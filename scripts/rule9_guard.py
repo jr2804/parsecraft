@@ -376,7 +376,7 @@ def _run(args: list[str], cwd: Path, timeout: int) -> str:
     """Run one command and return its stdout, failing loudly."""
     executable = _tool(args[0])
     result = subprocess.run(  # noqa: S603 - resolved absolute path, fixed argv, no shell
-        [executable, *args[1:]], capture_output=True, text=True, cwd=cwd, timeout=timeout, check=False
+        [executable, *args[1:]], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd, timeout=timeout, check=False
     )
     if result.returncode != 0:
         raise GuardError(f"{args[0]} {' '.join(args[1:2])} failed: {result.stderr.strip()[:400]}")
@@ -402,6 +402,8 @@ def _has_table(board: Path, table: str) -> bool:
         [_tool("dolt"), "sql", "-q", query, "-r", "csv"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         cwd=board,
         timeout=_SQL_TIMEOUT,
         check=False,
@@ -428,7 +430,7 @@ def _run_with_env(args: list[str], cwd: Path, timeout: int, env: dict[str, str])
     """Run one command with an explicit environment."""
     executable = _tool(args[0])
     result = subprocess.run(  # noqa: S603 - resolved absolute path, fixed argv, no shell
-        [executable, *args[1:]], capture_output=True, text=True, cwd=cwd, timeout=timeout, check=False, env=env
+        [executable, *args[1:]], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd, timeout=timeout, check=False, env=env
     )
     if result.returncode != 0:
         raise GuardError(f"{args[0]} {' '.join(args[1:2])} failed: {result.stderr.strip()[:400]}")

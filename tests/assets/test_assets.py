@@ -753,6 +753,8 @@ def test_assets_import_is_clean_without_heavy_modules() -> None:
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     assert proc.returncode == 0, proc.stderr

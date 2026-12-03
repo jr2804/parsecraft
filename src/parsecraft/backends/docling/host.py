@@ -106,6 +106,8 @@ def _child_import_status() -> int | None:
             [sys.executable, "-c", f"import {ENGINE_MODULE}"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=_PROBE_TIMEOUT_S,
             check=False,
         )

@@ -114,6 +114,8 @@ def test_core_routing_never_imports_a_detector_implementation() -> None:
         ],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     assert proc.returncode == 0, proc.stderr

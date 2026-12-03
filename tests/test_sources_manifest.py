@@ -384,6 +384,8 @@ def test_gated_tiers_are_skipped_without_their_opt_in_flags() -> None:
         ],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     assert proc.returncode == 0, f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"

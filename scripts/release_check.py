@@ -152,7 +152,7 @@ def _git(*args: str) -> str:
     if git is None:
         raise SystemExit("git is not on PATH - cannot inspect the release posture")
     result = subprocess.run(  # noqa: S603 - resolved absolute path, fixed argv, no shell
-        [git, *args], capture_output=True, text=True, check=False
+        [git, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
     )
     if result.returncode != 0:
         raise SystemExit(f"git {' '.join(args)} failed: {result.stderr.strip()}")
