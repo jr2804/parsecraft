@@ -11,9 +11,11 @@ import json
 from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
+from config_hierarchy import Hierarchy
 from pydantic import BaseModel, Field, ValidationError
 from pydantic_settings import SettingsConfigDict
 
@@ -46,6 +48,13 @@ SECRET_KEYS: tuple[str, ...] = ("hf_token",)
 
 #: Keys resolved relative to the file that declares them.
 PATH_KEYS: tuple[str, ...] = ("cache_dir",)
+
+
+#: Discovery scopes that carry layers this application reads (system is off).
+_SCOPE_LAYERS: dict[str, ConfigLayer] = {
+    "project": ConfigLayer.PROJECT,
+    "user": ConfigLayer.GLOBAL,
+}
 
 #: The configuration the current run reads, when the run installed one
 #: (pc-8e6). ``None`` means "no run scope" — the seams fall back to the
@@ -275,22 +284,26 @@ def effective_settings() -> ParsecraftConfig:
 
 
 def build_engine(config_files: Sequence[Path] | None = None) -> ConfigEngine[ParsecraftConfig]:
-    """Assemble the layered engine: global file, project files, then env.
+    """Assemble the layered engine: global files, project files, then env.
 
     Layer priority, lowest to highest (pc-8qc; a later file wins per key and
     every key's provenance names the file it came from):
 
     1. schema defaults
-    2. global   ``~/.config/parsecraft/config.toml``
-    3. vault    ``<vault>/parsecraft.toml``            (consumer-supplied)
-    4. project  ``./parsecraft.toml``                  (cwd, CLI convenience)
-    5. env      ``PARSECRAFT_CONFIG_*``
-    6. CLI flags
+    2. global   ``~/.config/parsecraft/config.toml`` plus local variants and
+       ``conf.d`` fragments
+    3. project  ``./parsecraft.toml``, ``./.config/parsecraft/config.toml``,
+       their local variants and ``conf.d`` fragments — the mise-style
+       discovery layout; the working directory is the project root (parent
+       search is off)
+    4. env      ``PARSECRAFT_CONFIG_*``
+    5. CLI flags
 
-    ``config_files`` are the PROJECT-layer files in priority order (item 3
-    before item 4); ``None`` falls back to the cwd project file alone, while
-    an empty sequence means no project files at all. Relative paths resolve
-    against the current directory. Missing files are skipped silently.
+    ``config_files`` are the PROJECT-layer files in priority order (a
+    consumer's vault file before the working-directory file); ``None`` uses
+    the discovery layout above, while an empty sequence means no project files
+    at all. Relative paths resolve against the current directory. Missing
+    files are skipped silently.
     """
     engine: ConfigEngine[ParsecraftConfig] = ConfigEngine(
         ParsecraftConfig,
@@ -299,16 +312,51 @@ def build_engine(config_files: Sequence[Path] | None = None) -> ConfigEngine[Par
         secret_keys=SECRET_KEYS,
         global_config_dir=config_root(),
     )
-    global_path = global_config_path()
-    if global_path.is_file():
-        engine.read_file(ConfigLayer.GLOBAL, global_path)
-    files = config_files if config_files is not None else [Path(PROJECT_CONFIG_FILENAME)]
-    paths = [path if path.is_absolute() else Path.cwd() / path for path in files]
-    present = [path for path in paths if path.is_file()]
-    if present:
-        engine.read_files(ConfigLayer.PROJECT, present)
+    if config_files is None:
+        discovered = discovered_layers()
+        if discovered[ConfigLayer.GLOBAL]:
+            engine.read_files(ConfigLayer.GLOBAL, discovered[ConfigLayer.GLOBAL])
+        if discovered[ConfigLayer.PROJECT]:
+            engine.read_files(ConfigLayer.PROJECT, discovered[ConfigLayer.PROJECT])
+    else:
+        global_path = global_config_path()
+        if global_path.is_file():
+            engine.read_file(ConfigLayer.GLOBAL, global_path)
+        paths = [path if path.is_absolute() else Path.cwd() / path for path in config_files]
+        present = [path for path in paths if path.is_file()]
+        if present:
+            engine.read_files(ConfigLayer.PROJECT, present)
     engine.read_env()
     return engine
+
+
+def discovered_layers() -> dict[ConfigLayer, list[Path]]:
+    """Existing config files per layer, in ``read_files`` priority order.
+
+    ``Hierarchy.locations`` reports the closest file first, which is the
+    highest priority; ``read_files`` takes the lowest first, so each layer's
+    list is reversed. ``conf.d`` fragments and local variants are included by
+    the backend's discovery.
+    """
+    found: dict[ConfigLayer, list[Path]] = {ConfigLayer.GLOBAL: [], ConfigLayer.PROJECT: []}
+    for location in config_hierarchy().locations():
+        if location.path.is_file():
+            found[_SCOPE_LAYERS[location.scope]].append(location.path)
+    return {layer: list(reversed(paths)) for layer, paths in found.items()}
+
+
+def config_hierarchy() -> Hierarchy:
+    """The mise-style layout, rooted at the working directory and the user config root.
+
+    The user scope is the application's own home-relative config root (never
+    the OS application-data directory, never XDG), and the machine-wide scope
+    is off. The root comes from :func:`global_config_path`, so an isolated run
+    that patches that seam stays isolated.
+    """
+    return replace(
+        Hierarchy.for_app(APP_NAME, search_parents=False, system_root=None, use_xdg=False),
+        user_dirs=(global_config_path().parent,),
+    )
 
 
 def routing_settings_errors(settings: RoutingSettings) -> list[str]:

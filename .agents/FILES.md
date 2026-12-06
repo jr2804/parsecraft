@@ -15,6 +15,7 @@ Kept compact — agents hallucinate less when they know where definitions live.
 | ---------------------- | --------------------------------------------------------------- | ----------------------------------------------- |
 | Package source root    | `src/parsecraft/`  | `__init__.py`, `__about__.py` (version)         |
 | Runtime storage dirs   | `src/parsecraft/paths.py`                        | `cache_root()`, `config_root()`, `models_cache_dir()`, `conversions_cache_dir()`, `temp_dir()`, `global_config_file()` |
+| Configuration engine   | `src/parsecraft/config/engine.py` + `backend.py` | `ConfigEngine` (public surface), `merge_layers` (the only first-wins reversal), `read_toml`, `leaf_settings`; discovery lives in `src/parsecraft/cli/config.py` |
 | CLI entry points       | `src/parsecraft/cli/`            | `app.py` (Typer app), `args.py`, `commands.py`  |
 | Test suite             | `tests/`                                                        | `test_*.py`, `conftest.py`                      |
 | Issue tracker (beads)  | `.beads/`                                                       | `bd` CLI, issue prefix `pc`                     |

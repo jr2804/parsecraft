@@ -24,7 +24,6 @@ from parsecraft.config import (
     ConfigShowEntry,
     ConfigSource,
     ConfigValidationError,
-    ConfigWarning,
 )
 
 
@@ -123,6 +122,13 @@ def test_file_relative_path_resolution(tmp_path: Path) -> None:
     assert engine.load().data_dir == str(tmp_path / "assets")
 
 
+def test_a_dotted_path_key_resolves_against_its_declaring_file(tmp_path: Path) -> None:
+    project_path = _write(tmp_path / "project.toml", '[log]\nfile = "logs/app.log"\n')
+    engine = ConfigEngine(Demo, app_name="parsecraft", path_keys=("log.file",))
+    engine.read_file(ConfigLayer.PROJECT, project_path)
+    assert engine.load().log.file == str(tmp_path / "logs" / "app.log")
+
+
 def test_absolute_and_non_file_paths_are_left_alone(tmp_path: Path) -> None:
     absolute = str(tmp_path / "abs")
     engine = ConfigEngine(Demo, app_name="parsecraft", path_keys=("data_dir", "workers"))
@@ -156,17 +162,29 @@ def test_secret_placeholders_resolve_and_missing_raises() -> None:
         missing.load()
 
 
-def test_env_layer_uses_prefix_delimiter_and_aliases() -> None:
+def test_env_layer_uses_prefix_and_delimiter() -> None:
     engine = ConfigEngine(
         Demo,
         app_name="parsecraft",
-        env_aliases={"workers": "CUSTOM_WORKERS"},
-        environ={"CUSTOM_WORKERS": "7", "PARSECRAFT_LOG__LEVEL": "debug", "UNRELATED": "x"},
+        environ={"PARSECRAFT_WORKERS": "7", "PARSECRAFT_LOG__LEVEL": "debug", "UNRELATED": "x"},
     )
     engine.read_env()
     settings = engine.load()
     assert settings.workers == 7
     assert settings.log.level == "debug"
+
+
+def test_env_layer_without_matching_variables_is_absent() -> None:
+    engine = ConfigEngine(Demo, app_name="parsecraft", environ={"UNRELATED": "x"})
+    engine.read_env()
+    assert engine.source_of("name") == ConfigSource(layer=ConfigLayer.DEFAULT, origin="<defaults>")
+
+
+def test_empty_cli_layer_is_absent() -> None:
+    engine = ConfigEngine(Demo, app_name="parsecraft")
+    engine.set_cli({"name": "from-cli"})
+    engine.set_cli({})
+    assert engine.source_of("name") == ConfigSource(layer=ConfigLayer.DEFAULT, origin="<defaults>")
 
 
 def test_env_fallback_prefix_and_delimiter() -> None:
@@ -175,46 +193,6 @@ def test_env_fallback_prefix_and_delimiter() -> None:
     settings = engine.load()
     assert settings.name == "from-plain"
     assert settings.log.level == "warn"
-
-
-def test_deprecated_alias_absent_is_ignored(tmp_path: Path) -> None:
-    path = _write(tmp_path / "project.toml", "workers = 4\n")
-    engine = ConfigEngine(Demo, app_name="parsecraft", deprecated_aliases={"timeout": "workers"})
-    engine.read_file(ConfigLayer.PROJECT, path)
-    assert engine.warnings == ()
-    assert engine.load().workers == 4
-
-
-def test_deprecated_alias_records_warning(tmp_path: Path) -> None:
-    path = _write(tmp_path / "project.toml", "timeout = 5\n")
-    engine = ConfigEngine(Demo, app_name="parsecraft", deprecated_aliases={"timeout": "workers"})
-    engine.read_file(ConfigLayer.PROJECT, path)
-    assert engine.load().workers == 5
-    assert engine.warnings == (ConfigWarning(code="deprecated_alias", message="key 'timeout' is deprecated; use 'workers'", key="timeout"),)
-
-
-def test_deprecated_alias_shadowed_records_warning(tmp_path: Path) -> None:
-    path = _write(tmp_path / "project.toml", "timeout = 5\nworkers = 9\n")
-    engine = ConfigEngine(Demo, app_name="parsecraft", deprecated_aliases={"timeout": "workers"})
-    engine.read_file(ConfigLayer.PROJECT, path)
-    assert engine.load().workers == 9
-    assert engine.warnings[0].code == "deprecated_alias_shadowed"
-    assert engine.warnings[0].key == "timeout"
-
-
-def test_migrate_rewrites_file_once(tmp_path: Path) -> None:
-    path = _write(tmp_path / "project.toml", "timeout = 5\n")
-    engine = ConfigEngine(Demo, app_name="parsecraft", deprecated_aliases={"timeout": "workers"})
-    assert engine.migrate(path) is True
-    assert path.read_text(encoding="utf-8") == "workers = 5\n"
-    assert engine.migrate(path) is False
-
-
-def test_migrate_skips_shadowed_alias(tmp_path: Path) -> None:
-    path = _write(tmp_path / "project.toml", "timeout = 5\nworkers = 9\n")
-    engine = ConfigEngine(Demo, app_name="parsecraft", deprecated_aliases={"timeout": "workers"})
-    assert engine.migrate(path) is False
-    assert path.read_text(encoding="utf-8") == "timeout = 5\nworkers = 9\n"
 
 
 def test_read_file_rejects_non_file_layer(tmp_path: Path) -> None:
@@ -236,20 +214,15 @@ def test_read_file_reports_missing_and_invalid_toml(tmp_path: Path) -> None:
     assert error.value.cause is not None
 
 
-def test_migrate_reports_missing_file(tmp_path: Path) -> None:
-    engine = ConfigEngine(Demo, app_name="parsecraft", deprecated_aliases={"timeout": "workers"})
-    with pytest.raises(ConfigFileError, match="cannot read config file"):
-        engine.migrate(tmp_path / "missing.toml")
-
-
 def test_check_reports_valid_snapshot(tmp_path: Path) -> None:
-    path = _write(tmp_path / "project.toml", "timeout = 3\n")
-    engine = ConfigEngine(Demo, app_name="parsecraft", deprecated_aliases={"timeout": "workers"})
+    path = _write(tmp_path / "project.toml", "workers = 3\n")
+    engine = ConfigEngine(Demo, app_name="parsecraft")
     engine.read_file(ConfigLayer.PROJECT, path)
+    assert engine.warnings == ()
     report = engine.check()
     assert report.valid is True
     assert report.errors == ()
-    assert report.warnings[0].code == "deprecated_alias"
+    assert report.warnings == ()
     assert report.snapshot is not None
     assert report.snapshot["workers"] == 3
 

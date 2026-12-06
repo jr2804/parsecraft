@@ -1,9 +1,16 @@
 # parsecraft.toml.example — every configuration key ParseCraft accepts, in one file.
 #
-# Copy to one of these locations (later wins per key; provenance is per key):
-#   1. ~/.config/parsecraft/config.toml        global (all projects)
-#   2. <vault>/parsecraft.toml                 consumer-supplied vault file
-#   3. ./parsecraft.toml                       project (cwd convenience)
+# Copy to one of these locations, lowest priority to highest (the most specific
+# existing file wins per key; provenance is per key):
+#   ~/.config/parsecraft/conf.d/*.toml      user fragments
+#   ~/.config/parsecraft/config.toml        user scope (all projects)
+#   ./.config/parsecraft/conf.d/*.toml      project fragments
+#   ./.config/parsecraft/config.toml        project directory file
+#   ./parsecraft.toml                       project file (cwd; the file shown here)
+#   ./parsecraft.local.toml                 project override
+#   <vault>/parsecraft.toml                 only with --config-file, which replaces discovery
+# The dotfile form of a name (`.parsecraft.toml`) sits above its plain form.
+# A parent directory is never searched; a missing file is not an error.
 # Env (PARSECRAFT_CONFIG_*) and CLI flags sit above all files.
 # Unknown keys are rejected (strict schema) — `parsecraft config check` validates
 # a file before you rely on it. Relative cache_dir values resolve against the

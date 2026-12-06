@@ -342,8 +342,9 @@ and can reject it, so a decision model can never widen eligibility.
 2. Name the credential and endpoint for the provider you chose. Per knob
    (base URL, credential), highest precedence first: the `--judge-base-url` /
    `--judge-api-key` flags, then `PARSECRAFT_JUDGE_BASE_URL` /
-   `PARSECRAFT_JUDGE_API_KEY`, then the `[providers.<name>]` section of
-   `~/.config/parsecraft/config.toml`, then the default (the legacy
+   `PARSECRAFT_JUDGE_API_KEY`, then the `[providers.<name>]` section of the
+   effective configuration (the user file, the discovered project files, or
+   `--config-file`), then the default (the legacy
    `TYPESAFE_API_KEY` / `OPENCODE_API_KEY` env vars, or no credential for the
    local daemon). The config-file spells consumer-style provider names
    (`[providers.typesafe]` is `typesafe-ai`, `[providers.ollama-cloud]` is
@@ -460,7 +461,7 @@ deterministic rule table plus, where configured, a judge spec.
 | judge / classifier spec | `resolve_judge` / `resolve_classifier`; `--judge` / `--classifier` | swaps ordering (or OCR-need evidence) without touching the rules |
 | thresholds `40` / `0.05` / `5` | `src/parsecraft/routing/rules.py` | code-owned constants, not config keys — tuning them is a code change with tests |
 | `RoutingConstraints.language` | library callers | BCP-47 narrowing of language-declaring backends; the detector is opt-in |
-| `[routing]` config section | `parsecraft.toml` (project layer, several files allowed) | the flags above as config keys, mapped 1:1 onto `RoutingConstraints` by `RoutingSettings.routing_constraints()`; unknown backend/engine names fail `config check` — see the [config reference](../reference/cli.md#routing-settings) |
+| `[routing]` config section | `parsecraft.toml` or the discovered project scope (several files allowed) | the flags above as config keys, mapped 1:1 onto `RoutingConstraints` by `RoutingSettings.routing_constraints()`; unknown backend/engine names fail `config check` — see the [config reference](../reference/cli.md#routing-settings) |
 
 ## Related
 

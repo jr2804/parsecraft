@@ -1,7 +1,10 @@
-"""Generic, layered, provenance-tracking configuration engine (Route A).
+"""Generic, layered, provenance-tracking configuration engine.
 
 This package is self-contained: it imports nothing from the rest of ParseCraft,
-so it can be split into its own distribution or vendored by a consumer.
+so it can be split into its own distribution or vendored by a consumer. The
+merge and provenance core comes from the shared ``config-hierarchy`` backend;
+this module keeps the policy half — the schema, the layer model, ``${VAR}``
+secret references and declaring-file-relative path resolution.
 
 Layer precedence, lowest first:
 
@@ -23,22 +26,26 @@ import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import TypeVar, cast
+from typing import cast
 
 import platformdirs
-import tomlkit
+from config_hierarchy import ConfigFile
 from pydantic import BaseModel, ValidationError
-from tomlkit.exceptions import ParseError
 
+from parsecraft.config.backend import (
+    cli_layer_file,
+    env_layer_file,
+    leaf_settings,
+    merge_layers,
+    read_toml,
+)
 from parsecraft.config.errors import (
     ConfigError,
-    ConfigFileError,
     ConfigLayerError,
     ConfigSecretError,
     ConfigValidationError,
 )
 from parsecraft.config.models import (
-    LAYER_ORDER,
     ConfigCheckReport,
     ConfigLayer,
     ConfigSchema,
@@ -55,7 +62,11 @@ _DEFAULT_ORIGIN = "<defaults>"
 #: Layers whose origin is a file on disk, so relative paths resolve next to it.
 _FILE_LAYERS: tuple[ConfigLayer, ...] = (ConfigLayer.GLOBAL, ConfigLayer.PROJECT)
 
-SchemaT = TypeVar("SchemaT", bound=ConfigSchema)
+#: The labels the non-file layers report, decided here rather than by the backend.
+_SYNTHETIC_ORIGINS: dict[ConfigLayer, str] = {
+    ConfigLayer.ENV: "<environment>",
+    ConfigLayer.CLI: "<command line>",
+}
 
 
 class ConfigEngine[SchemaT: ConfigSchema]:
@@ -72,8 +83,6 @@ class ConfigEngine[SchemaT: ConfigSchema]:
         *,
         app_name: str,
         path_keys: Iterable[str] = (),
-        env_aliases: Mapping[str, str] | None = None,
-        deprecated_aliases: Mapping[str, str] | None = None,
         secret_keys: Iterable[str] = (),
         environ: Mapping[str, str] | None = None,
         global_config_dir: Path | None = None,
@@ -81,8 +90,6 @@ class ConfigEngine[SchemaT: ConfigSchema]:
         """Create an engine for ``schema`` under ``app_name``.
 
         ``path_keys`` are dotted keys resolved relative to their declaring file;
-        ``env_aliases`` maps dotted keys to explicit environment variable names;
-        ``deprecated_aliases`` maps legacy keys to their replacements;
         ``secret_keys`` are redacted by :meth:`show`; ``global_config_dir``
         overrides the platform-appropriate global config directory (the app
         layer passes its own home-relative directory).
@@ -90,27 +97,22 @@ class ConfigEngine[SchemaT: ConfigSchema]:
         self._schema = schema
         self._app_name = app_name
         self._path_keys = frozenset(path_keys)
-        self._env_aliases = dict(env_aliases or {})
-        self._deprecated_aliases = dict(deprecated_aliases or {})
         self._secret_keys = frozenset(secret_keys)
         self._environ = environ
         self._global_config_dir = global_config_dir
-        self._values: dict[ConfigLayer, dict[str, object]] = {ConfigLayer.DEFAULT: _plain_mapping(_schema_defaults(schema))}
-        self._origins: dict[ConfigLayer, str] = {ConfigLayer.DEFAULT: _DEFAULT_ORIGIN}
-        #: Per-leaf provenance overrides for file layers built from several
-        #: files (``read_files``): dotted key -> the file that supplied it.
-        self._leaf_sources: dict[ConfigLayer, dict[str, ConfigSource]] = {}
+        self._defaults: dict[str, object] = _plain_mapping(_schema_defaults(schema))
+        #: One entry per registered layer, in ascending priority within the layer.
+        self._files: dict[ConfigLayer, list[ConfigFile]] = {}
         self._warnings: list[ConfigWarning] = []
 
     # ── Recording layers ──────────────────────────────────────────────────
 
     def set_defaults(self, values: Mapping[str, object]) -> None:
         """Merge values into the ``default`` layer (lowest priority)."""
-        current = self._values.get(ConfigLayer.DEFAULT, {})
-        self._record(ConfigLayer.DEFAULT, _deep_update(current, _plain_mapping(values)), origin=_DEFAULT_ORIGIN)
+        _deep_update(self._defaults, _plain_mapping(values))
 
     def read_file(self, layer: ConfigLayer, path: str | Path) -> None:
-        """Read a TOML file into ``global`` or ``project`` and migrate aliases.
+        """Read a TOML file into ``global`` or ``project``.
 
         Reading into a layer REPLACES whatever that layer held before (the
         accumulated form is :meth:`read_files`).
@@ -118,15 +120,14 @@ class ConfigEngine[SchemaT: ConfigSchema]:
         if layer not in _FILE_LAYERS:
             allowed = ", ".join(item.value for item in _FILE_LAYERS)
             raise ConfigLayerError(layer.value, allowed)
-        values = _read_toml(Path(path))
-        self._leaf_sources[layer] = {}
-        self._record(layer, self._migrate_aliases(values), origin=str(Path(path)))
+        file_path = Path(path)
+        self._files[layer] = [ConfigFile(path=file_path, data=_read_toml(file_path))]
 
     def read_files(self, layer: ConfigLayer, paths: Sequence[str | Path]) -> None:
         """Read several TOML files into one file layer; a later file wins per key.
 
-        Priority within the layer follows the given order: each file is
-        deep-merged over the previous ones, and every effective leaf keeps the
+        Priority within the layer follows the given order: the backend keeps
+        the first of its reversed list, and every effective leaf keeps the
         exact file that last supplied it as its provenance (``config show``
         reports ``project:<path>`` per key, and ``path_keys`` resolve against
         the declaring file). An empty ``paths`` sequence leaves the layer
@@ -135,38 +136,31 @@ class ConfigEngine[SchemaT: ConfigSchema]:
         if layer not in _FILE_LAYERS:
             allowed = ", ".join(item.value for item in _FILE_LAYERS)
             raise ConfigLayerError(layer.value, allowed)
+        parsed: list[ConfigFile] = []
         for path in paths:
             file_path = Path(path)
-            values = self._migrate_aliases(_read_toml(file_path))
-            merged = _deep_update(self._values.get(layer, {}), values)
-            leaf_sources = dict(self._leaf_sources.get(layer, {}))
-            for dotted, _leaf in _flatten(values):
-                leaf_sources[dotted] = ConfigSource(layer=layer, origin=str(file_path))
-            self._leaf_sources[layer] = leaf_sources
-            self._record(layer, merged, origin=str(file_path))
+            parsed.append(ConfigFile(path=file_path, data=_read_toml(file_path)))
+        self._files[layer] = parsed
 
     def read_env(self) -> None:
         """Record the ``env`` layer from the configured environment mapping."""
         environ = self._environment()
         prefix = str(self._schema.model_config.get("env_prefix") or f"{self._app_name.upper()}_")
         delimiter = str(self._schema.model_config.get("env_nested_delimiter") or _DEFAULT_ENV_DELIMITER)
-        alias_by_env = {env_name: key for key, env_name in self._env_aliases.items()}
-        values: dict[str, object] = {}
-        for name, raw in environ.items():
-            dotted = alias_by_env.get(name)
-            if dotted is None:
-                if not name.startswith(prefix):
-                    continue
-                dotted = name[len(prefix) :].lower().replace(delimiter, ".")
-            _dotted_set(values, dotted, raw)
-        self._record(ConfigLayer.ENV, values, origin="<environment>")
+        layer = env_layer_file(prefix, delimiter, environ)
+        if layer is None:
+            self._files.pop(ConfigLayer.ENV, None)
+        else:
+            self._files[ConfigLayer.ENV] = [layer]
 
     def set_cli(self, values: Mapping[str, object]) -> None:
         """Record the ``cli`` layer (highest priority); keys may be dotted."""
-        flattened: dict[str, object] = {}
-        for key, value in values.items():
-            _dotted_set(flattened, key, _plain(value))
-        self._record(ConfigLayer.CLI, flattened, origin="<command line>")
+        plain = {key: _plain(value) for key, value in values.items()}
+        layer = cli_layer_file(plain)
+        if layer is None:
+            self._files.pop(ConfigLayer.CLI, None)
+        else:
+            self._files[ConfigLayer.CLI] = [layer]
 
     # ── Derived outputs ───────────────────────────────────────────────────
 
@@ -227,73 +221,24 @@ class ConfigEngine[SchemaT: ConfigSchema]:
             base = Path(platformdirs.user_config_dir(self._app_name))
         return base / _GLOBAL_CONFIG_FILENAME
 
-    def migrate(self, path: str | Path) -> bool:
-        """Rewrite deprecated keys in a TOML file, preserving its style."""
-        file_path = Path(path)
-        try:
-            document = tomlkit.parse(file_path.read_text(encoding="utf-8"))
-        except (OSError, ParseError) as exc:
-            raise ConfigFileError(str(file_path), exc) from exc
-        changed = False
-        for old, new in self._deprecated_aliases.items():
-            if old not in document or new in document:
-                continue
-            document[new] = document.pop(old)
-            changed = True
-        if changed:
-            file_path.write_text(tomlkit.dumps(document), encoding="utf-8")
-        return changed
-
     # ── Internals ─────────────────────────────────────────────────────────
 
     def _environment(self) -> Mapping[str, str]:
         return self._environ if self._environ is not None else os.environ
 
-    def _record(self, layer: ConfigLayer, values: Mapping[str, object], *, origin: str) -> None:
-        self._values[layer] = _plain_mapping(values)
-        self._origins[layer] = origin
-
-    def _migrate_aliases(self, values: dict[str, object]) -> dict[str, object]:
-        for old, new in self._deprecated_aliases.items():
-            if old not in values:
-                continue
-            if new in values:
-                self._warnings.append(
-                    ConfigWarning(
-                        code="deprecated_alias_shadowed",
-                        message=f"deprecated key {old!r} ignored: {new!r} is already set",
-                        key=old,
-                    )
-                )
-                del values[old]
-                continue
-            values[new] = values.pop(old)
-            self._warnings.append(
-                ConfigWarning(
-                    code="deprecated_alias",
-                    message=f"key {old!r} is deprecated; use {new!r}",
-                    key=old,
-                )
-            )
-        return values
-
     def _effective(self) -> tuple[dict[str, object], dict[str, ConfigSource]]:
-        merged: dict[str, object] = {}
-        provenance: dict[str, ConfigSource] = {}
-        for layer in LAYER_ORDER:
-            values = self._values.get(layer)
-            if not values:
-                continue
-            source = ConfigSource(layer=layer, origin=self._origins[layer])
-            _merge_into(
-                merged,
-                values,
-                prefix="",
-                provenance=provenance,
-                source=source,
-                leaf_sources=self._leaf_sources.get(layer),
-            )
-        return merged, provenance
+        """Merge every registered layer and map each winning value back to its source."""
+        layers: list[ConfigFile] = [ConfigFile(path=Path(_DEFAULT_ORIGIN), data=self._defaults)]
+        sources: dict[str, ConfigSource] = {_DEFAULT_ORIGIN: ConfigSource(layer=ConfigLayer.DEFAULT, origin=_DEFAULT_ORIGIN)}
+        for layer in _FILE_LAYERS + (ConfigLayer.ENV, ConfigLayer.CLI):
+            for config in self._files.get(layer, ()):
+                layers.append(config)
+                origin = _SYNTHETIC_ORIGINS.get(layer, str(config.path))
+                sources[str(config.path)] = ConfigSource(layer=layer, origin=origin)
+        overlay = merge_layers(layers)
+        values = _plain_mapping(cast("Mapping[str, object]", overlay.data))
+        provenance = {setting.key: sources[str(setting.path)] for setting in leaf_settings(overlay)}
+        return values, provenance
 
     def _resolved_values(self) -> tuple[dict[str, object], dict[str, ConfigSource]]:
         merged, provenance = self._effective()
@@ -319,11 +264,7 @@ class ConfigEngine[SchemaT: ConfigSchema]:
 
 def _read_toml(path: Path) -> dict[str, object]:
     """Parse a TOML file into plain nested mappings (raises ConfigFileError)."""
-    try:
-        document = tomlkit.parse(path.read_text(encoding="utf-8"))
-    except (OSError, ParseError) as exc:
-        raise ConfigFileError(str(path), exc) from exc
-    return _plain_mapping(cast("Mapping[str, object]", document.unwrap()))
+    return _plain_mapping(read_toml(path))
 
 
 def _schema_defaults(schema: type[ConfigSchema]) -> dict[str, object]:
@@ -344,38 +285,6 @@ def _deep_update(target: dict[str, object], values: Mapping[str, object]) -> dic
             continue
         target[key] = value
     return target
-
-
-def _merge_into(
-    target: dict[str, object],
-    values: Mapping[str, object],
-    *,
-    prefix: str,
-    provenance: dict[str, ConfigSource],
-    source: ConfigSource,
-    leaf_sources: Mapping[str, ConfigSource] | None = None,
-) -> None:
-    for key, value in values.items():
-        dotted = f"{prefix}{key}"
-        if type(value) is dict:
-            child = target.get(key)
-            if type(child) is not dict:
-                child = {}
-                target[key] = child
-                provenance.pop(dotted, None)
-            _merge_into(
-                cast("dict[str, object]", child),
-                cast("Mapping[str, object]", value),
-                prefix=f"{dotted}.",
-                provenance=provenance,
-                source=source,
-                leaf_sources=leaf_sources,
-            )
-            continue
-        if type(target.get(key)) is dict:
-            _drop_provenance_prefix(provenance, f"{dotted}.")
-        target[key] = value
-        provenance[dotted] = (leaf_sources or {}).get(dotted, source)
 
 
 def _expand_secrets(value: object, environ: Mapping[str, str]) -> object:
@@ -400,17 +309,8 @@ def _dotted_set(values: dict[str, object], key: str, value: object) -> None:
     parts = key.split(".")
     current = values
     for part in parts[:-1]:
-        child = current.get(part)
-        if type(child) is not dict:
-            child = {}
-            current[part] = child
-        current = cast("dict[str, object]", child)
+        current = cast("dict[str, object]", current.setdefault(part, {}))
     current[parts[-1]] = value
-
-
-def _drop_provenance_prefix(provenance: dict[str, ConfigSource], prefix: str) -> None:
-    for key in [item for item in provenance if item.startswith(prefix)]:
-        del provenance[key]
 
 
 def _sorted_mapping(values: Mapping[str, object]) -> dict[str, object]:

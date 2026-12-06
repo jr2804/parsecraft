@@ -54,6 +54,9 @@ nav = [
       { "ADR-0006 — Marker backend deferred" = "adr/0006-marker-backend-deferred.md" },
       { "ADR-0007 — MinerU conditional-licence opt-in" = "adr/0007-mineru-conditional-licence-optin.md" },
       { "ADR-0008 — Lite OCR in the base install" = "adr/0008-lite-ocr-in-base-install.md" },
+      { "ADR-0009 — Feature-oriented extras" = "adr/0009-feature-oriented-extras.md" },
+      { "ADR-0010 — OCR admission facts" = "adr/0010-ocr-admission-and-declared-extras.md" },
+      { "ADR-0011 — Configuration merge library" = "adr/0011-config-hierarchy-backend.md" },
     ] },
   ] },
 ]

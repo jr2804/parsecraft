@@ -1,0 +1,251 @@
+[
+  {
+    "name": "scalar override",
+    "low": "a = 1\n",
+    "high": "a = 2\n",
+    "merged": {
+      "a": 2
+    },
+    "provenance": {
+      "a": "high.toml"
+    }
+  },
+  {
+    "name": "new key in high",
+    "low": "a = 1\n",
+    "high": "b = 2\n",
+    "merged": {
+      "a": 1,
+      "b": 2
+    },
+    "provenance": {
+      "a": "low.toml",
+      "b": "high.toml"
+    }
+  },
+  {
+    "name": "table merge",
+    "low": "[t]\nx = 1\n",
+    "high": "[t]\ny = 2\n",
+    "merged": {
+      "t": {
+        "x": 1,
+        "y": 2
+      }
+    },
+    "provenance": {
+      "t.x": "low.toml",
+      "t.y": "high.toml"
+    }
+  },
+  {
+    "name": "table in low, scalar in high",
+    "low": "[t]\nx = 1\n",
+    "high": "t = 2\n",
+    "merged": {
+      "t": 2
+    },
+    "provenance": {
+      "t": "high.toml"
+    }
+  },
+  {
+    "name": "scalar in low, table in high",
+    "low": "t = 2\n",
+    "high": "[t]\nx = 1\n",
+    "merged": {
+      "t": {
+        "x": 1
+      }
+    },
+    "provenance": {
+      "t.x": "high.toml"
+    }
+  },
+  {
+    "name": "nested tables",
+    "low": "[a.b]\nx = 1\n",
+    "high": "[a.b]\ny = 2\n",
+    "merged": {
+      "a": {
+        "b": {
+          "x": 1,
+          "y": 2
+        }
+      }
+    },
+    "provenance": {
+      "a.b.x": "low.toml",
+      "a.b.y": "high.toml"
+    }
+  },
+  {
+    "name": "list override",
+    "low": "v = [1, 2]\n",
+    "high": "v = [3]\n",
+    "merged": {
+      "v": [
+        3
+      ]
+    },
+    "provenance": {
+      "v": "high.toml"
+    }
+  },
+  {
+    "name": "deep vs flat",
+    "low": "[a]\nb = 1\n",
+    "high": "a = {c = 2}\n",
+    "merged": {
+      "a": {
+        "b": 1,
+        "c": 2
+      }
+    },
+    "provenance": {
+      "a.b": "low.toml",
+      "a.c": "high.toml"
+    }
+  },
+  {
+    "name": "array of tables",
+    "low": "[[x]]\nn = 1\n",
+    "high": "[[x]]\nn = 2\n",
+    "merged": {
+      "x": [
+        {
+          "n": 2
+        }
+      ]
+    },
+    "provenance": {
+      "x": "high.toml"
+    }
+  },
+  {
+    "name": "aot vs scalar",
+    "low": "[[x]]\nn = 1\n",
+    "high": "x = 2\n",
+    "merged": {
+      "x": 2
+    },
+    "provenance": {
+      "x": "high.toml"
+    }
+  },
+  {
+    "name": "scalar vs aot",
+    "low": "x = 2\n",
+    "high": "[[x]]\nn = 1\n",
+    "merged": {
+      "x": [
+        {
+          "n": 1
+        }
+      ]
+    },
+    "provenance": {
+      "x": "high.toml"
+    }
+  },
+  {
+    "name": "empty table",
+    "low": "[t]\n",
+    "high": "[t]\ny = 1\n",
+    "merged": {
+      "t": {
+        "y": 1
+      }
+    },
+    "provenance": {
+      "t.y": "high.toml"
+    }
+  },
+  {
+    "name": "empty vs value",
+    "low": "[t]\n",
+    "high": "t = 1\n",
+    "merged": {
+      "t": 1
+    },
+    "provenance": {
+      "t": "high.toml"
+    }
+  },
+  {
+    "name": "value vs empty",
+    "low": "t = 1\n",
+    "high": "[t]\n",
+    "merged": {
+      "t": {}
+    },
+    "provenance": {}
+  },
+  {
+    "name": "inline table",
+    "low": "t = {x = 1}\n",
+    "high": "t = {y = 2}\n",
+    "merged": {
+      "t": {
+        "x": 1,
+        "y": 2
+      }
+    },
+    "provenance": {
+      "t.x": "low.toml",
+      "t.y": "high.toml"
+    }
+  },
+  {
+    "name": "deep merge 3 levels",
+    "low": "[a.b.c]\nx = 1\n",
+    "high": "[a.b.c]\ny = 2\n",
+    "merged": {
+      "a": {
+        "b": {
+          "c": {
+            "x": 1,
+            "y": 2
+          }
+        }
+      }
+    },
+    "provenance": {
+      "a.b.c.x": "low.toml",
+      "a.b.c.y": "high.toml"
+    }
+  },
+  {
+    "name": "bool vs string",
+    "low": "a = true\n",
+    "high": "a = 'yes'\n",
+    "merged": {
+      "a": "yes"
+    },
+    "provenance": {
+      "a": "high.toml"
+    }
+  },
+  {
+    "name": "int vs float",
+    "low": "a = 1\n",
+    "high": "a = 1.5\n",
+    "merged": {
+      "a": 1.5
+    },
+    "provenance": {
+      "a": "high.toml"
+    }
+  },
+  {
+    "name": "unicode",
+    "low": "a = \"héllo\"\n",
+    "high": "a = \"wörld\"\n",
+    "merged": {
+      "a": "wörld"
+    },
+    "provenance": {
+      "a": "high.toml"
+    }
+  }
+]

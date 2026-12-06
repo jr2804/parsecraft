@@ -135,7 +135,7 @@ parsecraft convert SOURCE [OPTIONS]
 | `--output`, `-o PATH` | unset | Write the result to `PATH` (UTF-8) instead of stdout, truncating like `>` redirection; the parent directory must already exist — a missing one exits `2` before any conversion starts |
 | `--assets-dir DIR` | unset | Write the document's **assets** (the figures) as files under `DIR` instead of inlining them; each source document gets its own subdirectory (`DIR/<source stem>/`), and the Markdown projection links the files where the figures stand. Implies `--assets-mode files` |
 | `--assets-mode MODE` | `inline` | How the assets are delivered: `inline` keeps the payload in the result (a `data:` URI), `files` writes it to files (needs `--assets-dir`), `none` switches the figure surface off |
-| `--config-file PATH` | unset | Load `PATH` as the project layer instead of `./parsecraft.toml` — the judge model, the judge endpoint, the text-classifier model and the request deadline all read it |
+| `--config-file PATH` | unset | Replace the discovered project scope with `PATH` — the judge model, the judge endpoint, the text-classifier model and the request deadline all read it |
 
 Output is the Markdown projection (`parsecraft.ir.markdown.to_markdown`) or the
 `DocumentResult` as JSON (`--json`) — printed to stdout, or written to `PATH`
@@ -386,10 +386,10 @@ and the two generic flags above. The legacy credential env vars
 nothing else names a credential.
 
 **Which file a config value comes from.** Every config value above is read
-from one effective configuration per run: the global file, the project layer
-(`./parsecraft.toml`, or the file `--config-file` names — the same meaning
-the flag has for `parsecraft config check` and `parsecraft config show`), and
-the environment. The judge model, the judge endpoint, the text-classifier
+from one effective configuration per run: the user scope, the discovered
+project scope (or the file `--config-file` names — the same meaning the flag
+has for `parsecraft config check` and `parsecraft config show`), and the
+environment. The judge model, the judge endpoint, the text-classifier
 model and the request deadline all read that one configuration, so a value
 set in the file `--config-file` names is the value the conversion uses — it is
 not limited to the `config` group (pc-8e6).
@@ -517,7 +517,7 @@ deterministic report (the harness omits wall-clock metadata).
 | `--max-passes N` | `1` | Fallback passes per page group |
 | `--timeout-s SECONDS` | unset | Per-request backend deadline in seconds (same flag-beats-config rule as `convert`) |
 | `--no-ocr` | off | Forbid OCR harnesses; a parser that OCRs internally stays eligible |
-| `--config-file PATH` | unset | Load `PATH` as the project layer instead of `./parsecraft.toml` — the request deadline reads it |
+| `--config-file PATH` | unset | Replace the discovered project scope with `PATH` — the request deadline reads it |
 
 Documents are read locally; a missing or unsupported path becomes a `Skip`
 record rather than an error. Constraints come from the detected host
@@ -542,23 +542,39 @@ imported commit: `97fc8ab`
 
 ### `parsecraft config`
 
-Command group for the layered configuration engine. Sources are
-merged in order `default → global → project → env → cli`. The global file is
-`~/.config/parsecraft/config.toml` on every platform; the project file is
-`./parsecraft.toml`; settings come from `PARSECRAFT_CONFIG_*` env vars (`__`
-separates nested sections).
+Command group for the layered configuration engine. Sources are merged in order
+`default → global → project → env → cli`. The user scope is
+`~/.config/parsecraft/` on every platform; the project scope is discovered from
+the working directory. Parent directories are never searched and no
+system-wide directory is read. Settings come from `PARSECRAFT_CONFIG_*` env
+vars (`__` separates nested sections).
 
-The project layer may hold several files: a later file wins per key, and
-every effective key records the exact file that set it, so `config show`
-reports `project:<path>` per key (a consumer that keeps one config in its
-vault and one in the working directory passes both, vault first). Missing
-files are skipped; relative paths resolve against the current directory.
+Within a scope the most specific file wins, and every effective key records the
+exact file that set it, so `config show` reports `project:<path>` per key:
+
+| Scope | Files, highest priority first |
+| ----- | ----------------------------- |
+| project | `.parsecraft.local.toml` · `parsecraft.local.toml` · `.parsecraft.toml` · `parsecraft.toml` · `.config/parsecraft/.config.local.toml` · `.config/parsecraft/config.local.toml` · `.config/parsecraft/.config.toml` · `.config/parsecraft/config.toml` · `.config/parsecraft/conf.d/*.toml` |
+| user | `~/.config/parsecraft/.config.local.toml` · `~/.config/parsecraft/config.local.toml` · `~/.config/parsecraft/.config.toml` · `~/.config/parsecraft/config.toml` · `~/.config/parsecraft/conf.d/*.toml` |
+
+Only files that exist are read; a missing file is not an error. A `conf.d`
+fragment is an ordinary TOML file with any configuration keys, merged lowest
+within its scope and read in reverse lexical order, so `20-override.toml`
+outranks `10-base.toml`. The scope order above means `parsecraft.toml` outranks
+`.config/parsecraft/config.toml` and its fragments; the `.local` variants sit
+above everything else in the same scope.
+
+The project scope may instead be named explicitly: `--config-file PATH` (or a
+library `build_engine([...])` sequence) replaces discovery with exactly those
+files, and a later file wins per key. A consumer that keeps one config in its
+vault and one in the working directory passes both, vault first.
+Relative paths resolve against the declaring file, and `cache_dir` follows it.
 
 Shared options:
 
 | Option | Env var | Behaviour |
 | ------ | ------- | --------- |
-| `--config-file PATH` | | Load `PATH` as the project layer instead of `./parsecraft.toml` |
+| `--config-file PATH` | | Replace the discovered project scope with `PATH`; the user scope is still read |
 | `--json` | `PARSECRAFT_JSON` | Emit machine-readable JSON |
 
 Recognized settings:

@@ -12,7 +12,7 @@ from typer.testing import CliRunner, Result
 
 from parsecraft.cli import config
 from parsecraft.cli.app import app
-from parsecraft.config import ConfigCheckReport, ConfigError, ConfigShowEntry, ConfigValidationError, ConfigWarning
+from parsecraft.config import ConfigCheckReport, ConfigError, ConfigLayer, ConfigShowEntry, ConfigSource, ConfigValidationError, ConfigWarning
 from parsecraft.routing.models import RoutingConstraints, RoutingPreference
 
 runner = CliRunner()
@@ -115,6 +115,56 @@ def test_config_show_reads_global_file(tmp_path: Path) -> None:
     offline = _entry(result.output, "offline")
     assert offline["value"] is True
     assert _source_layer(result.output, "offline") == "global"
+
+
+def test_discovery_reads_the_project_layout_and_conf_d(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The mise-style layout: local variants, the project file, and conf.d fragments."""
+    monkeypatch.chdir(tmp_path)
+    _project_file(tmp_path, "timeout_s = 1.0\n[routing]\nmax_passes = 2\n")
+    (tmp_path / "parsecraft.local.toml").write_text("timeout_s = 4.0\n", encoding="utf-8")
+    fragments = tmp_path / ".config" / "parsecraft" / "conf.d"
+    fragments.mkdir(parents=True)
+    (fragments / "10-base.toml").write_text('[routing]\npreference = "speed"\n', encoding="utf-8")
+    (fragments / "20-override.toml").write_text('[routing]\npreference = "quality"\n', encoding="utf-8")
+    engine = config.build_engine()
+    settings = engine.load()
+    assert settings.timeout_s == 4.0
+    assert settings.routing.max_passes == 2
+    assert settings.routing.preference is RoutingPreference.QUALITY
+    assert engine.source_of("timeout_s") == ConfigSource(layer=ConfigLayer.PROJECT, origin=str(tmp_path / "parsecraft.local.toml"))
+    assert engine.source_of("routing.preference") == ConfigSource(
+        layer=ConfigLayer.PROJECT,
+        origin=str(fragments / "20-override.toml"),
+    )
+
+
+def test_discovery_reads_global_conf_d_fragments(tmp_path: Path) -> None:
+    fragments = tmp_path / "global" / "conf.d"
+    fragments.mkdir(parents=True)
+    (fragments / "10-offline.toml").write_text("offline = true\n", encoding="utf-8")
+    engine = config.build_engine()
+    assert engine.load().offline is True
+    assert engine.source_of("offline") == ConfigSource(layer=ConfigLayer.GLOBAL, origin=str(fragments / "10-offline.toml"))
+
+
+def test_discovery_does_not_search_parent_directories(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _project_file(tmp_path, "timeout_s = 9.0\n")
+    child = tmp_path / "child"
+    child.mkdir()
+    monkeypatch.chdir(child)
+    assert config.build_engine().load().timeout_s is None
+
+
+def test_an_explicit_config_file_replaces_project_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    _project_file(tmp_path, "timeout_s = 5.0\n")
+    global_path = tmp_path / "global" / "config.toml"
+    global_path.parent.mkdir(parents=True)
+    global_path.write_text("offline = true\n", encoding="utf-8")
+    vault = _project_file(_ensure_dir(tmp_path / "vault"), "timeout_s = 2.0\n")
+    engine = config.build_engine([vault])
+    assert engine.load().timeout_s == 2.0
+    assert engine.load().offline is True
 
 
 def test_config_file_option_that_does_not_exist_is_ignored(tmp_path: Path) -> None:
