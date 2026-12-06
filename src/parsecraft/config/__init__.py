@@ -21,7 +21,6 @@ from parsecraft.config.models import (
     ConfigSchema,
     ConfigShowEntry,
     ConfigSource,
-    ConfigWarning,
 )
 
 __all__ = [
@@ -37,5 +36,4 @@ __all__ = [
     "ConfigShowEntry",
     "ConfigSource",
     "ConfigValidationError",
-    "ConfigWarning",
 ]

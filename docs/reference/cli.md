@@ -635,7 +635,7 @@ engine the probe cannot see.
 #### `parsecraft config check`
 
 Validate the effective configuration. Exit `1` when invalid, otherwise `0`.
-Warnings and errors print on stderr in text mode. An unknown
+Errors print on stderr in text mode. An unknown
 `routing.preferred_backend`, `routing.only_backend`, or `routing.engines`
 name is an error naming the key and the accepted set.
 
@@ -646,8 +646,7 @@ $ parsecraft config check --json
 {
   "errors": [],
   "snapshot": { "cache_dir": null, "hf_token": null, "min_free_bytes": 0, "offline": false },
-  "valid": true,
-  "warnings": []
+  "valid": true
 }
 ```
 

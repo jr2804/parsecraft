@@ -10,7 +10,7 @@ document, format, model, or pipeline concepts.
 
 ## Ownership
 
-- `models.py` — `ConfigLayer`, `LAYER_ORDER`, `ConfigSource`, `ConfigWarning`,
+- `models.py` — `ConfigLayer`, `LAYER_ORDER`, `ConfigSource`,
   `ConfigCheckReport`, `ConfigShowEntry`, `ConfigSchema`.
 - `engine.py` — `ConfigEngine`: registration, validation, secrets, paths,
   reports. It does not implement the merge.
@@ -52,9 +52,10 @@ document, format, model, or pipeline concepts.
   listed in `path_keys` resolve relative to the source file's directory.
 - **Secrets are references, never literals.** `${VAR}` placeholders resolve from
   the environment; a missing variable raises `ConfigSecretError`.
-- **No migration writer and no alias rewriting.** `migrate()`, `env_aliases`
-  and `deprecated_aliases` were removed with ADR-0011: they had no production
-  caller, and the engine only reads files. Rename a key in the file instead.
+- **No migration writer, alias rewriting, or warning channel.** `migrate()`,
+  `env_aliases`, `deprecated_aliases` and `ConfigWarning` were removed with
+  ADR-0011: they had no production caller or producer, and the engine only
+  reads files. Rename a key in the file instead.
 - **Global directory comes from platformdirs** (`global_config_path`), never a
   hard-coded XDG or `~/.cache` path. The engine stays vendorable and
   platform-appropriate; an explicit `global_config_dir` argument overrides the

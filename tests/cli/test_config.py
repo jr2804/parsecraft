@@ -12,7 +12,7 @@ from typer.testing import CliRunner, Result
 
 from parsecraft.cli import config
 from parsecraft.cli.app import app
-from parsecraft.config import ConfigCheckReport, ConfigError, ConfigLayer, ConfigShowEntry, ConfigSource, ConfigValidationError, ConfigWarning
+from parsecraft.config import ConfigCheckReport, ConfigError, ConfigLayer, ConfigShowEntry, ConfigSource, ConfigValidationError
 from parsecraft.routing.models import RoutingConstraints, RoutingPreference
 
 runner = CliRunner()
@@ -282,11 +282,9 @@ def _entry(payload: str, key: str) -> dict[str, object]:
     return next(item for item in json.loads(payload) if item["key"] == key)
 
 
-def test_check_lines_renders_status_warning_and_error() -> None:
-    warning = ConfigWarning(code="deprecated_alias", message="key 'a' is deprecated", key="a")
-    lines = config.check_lines(ConfigCheckReport(valid=True, warnings=(warning,)))
-    assert lines[0] == (False, "Configuration is valid.")
-    assert (True, "warning [deprecated_alias] key 'a' is deprecated") in lines
+def test_check_lines_renders_status_and_error() -> None:
+    lines = config.check_lines(ConfigCheckReport(valid=True))
+    assert lines == [(False, "Configuration is valid.")]
 
     invalid = config.check_lines(ConfigCheckReport(valid=False, errors=("boom",)))
     assert invalid[0] == (True, "Configuration is invalid.")

@@ -51,7 +51,6 @@ from parsecraft.config.models import (
     ConfigSchema,
     ConfigShowEntry,
     ConfigSource,
-    ConfigWarning,
 )
 
 _SECRET_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -103,7 +102,6 @@ class ConfigEngine[SchemaT: ConfigSchema]:
         self._defaults: dict[str, object] = _plain_mapping(_schema_defaults(schema))
         #: One entry per registered layer, in ascending priority within the layer.
         self._files: dict[ConfigLayer, list[ConfigFile]] = {}
-        self._warnings: list[ConfigWarning] = []
 
     # ── Recording layers ──────────────────────────────────────────────────
 
@@ -164,11 +162,6 @@ class ConfigEngine[SchemaT: ConfigSchema]:
 
     # ── Derived outputs ───────────────────────────────────────────────────
 
-    @property
-    def warnings(self) -> tuple[ConfigWarning, ...]:
-        """Non-fatal findings recorded so far, in load order."""
-        return tuple(self._warnings)
-
     def source_of(self, key: str) -> ConfigSource | None:
         """Provenance for one dotted key, or ``None`` when the key is unset."""
         _, provenance = self._effective()
@@ -189,13 +182,12 @@ class ConfigEngine[SchemaT: ConfigSchema]:
 
     def check(self) -> ConfigCheckReport:
         """Validate and return a report instead of raising."""
-        warnings = tuple(self._warnings)
         try:
             settings = self.load()
         except ConfigError as exc:
-            return ConfigCheckReport(valid=False, errors=(str(exc),), warnings=warnings)
+            return ConfigCheckReport(valid=False, errors=(str(exc),))
         snapshot = _sorted_mapping(cast("dict[str, object]", settings.model_dump(mode="json")))
-        return ConfigCheckReport(valid=True, warnings=warnings, snapshot=snapshot)
+        return ConfigCheckReport(valid=True, snapshot=snapshot)
 
     def show(self) -> list[ConfigShowEntry]:
         """Every effective leaf key with value and provenance, sorted by key."""

@@ -218,11 +218,9 @@ def test_check_reports_valid_snapshot(tmp_path: Path) -> None:
     path = _write(tmp_path / "project.toml", "workers = 3\n")
     engine = ConfigEngine(Demo, app_name="parsecraft")
     engine.read_file(ConfigLayer.PROJECT, path)
-    assert engine.warnings == ()
     report = engine.check()
     assert report.valid is True
     assert report.errors == ()
-    assert report.warnings == ()
     assert report.snapshot is not None
     assert report.snapshot["workers"] == 3
 
@@ -283,7 +281,6 @@ def test_error_attributes() -> None:
 def test_report_defaults() -> None:
     report = ConfigCheckReport(valid=True)
     assert report.errors == ()
-    assert report.warnings == ()
     assert report.snapshot is None
     assert ConfigShowEntry(key="k", value=1).source is None
 

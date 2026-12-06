@@ -432,7 +432,6 @@ def check_lines(report: ConfigCheckReport) -> list[tuple[bool, str]]:
     """Return ``(is_error, line)`` pairs for ``config check`` text output."""
     status = "Configuration is valid." if report.valid else "Configuration is invalid."
     lines: list[tuple[bool, str]] = [(not report.valid, status)]
-    lines.extend((True, f"warning [{warning.code}] {warning.message}") for warning in report.warnings)
     lines.extend((True, f"error: {error}") for error in report.errors)
     return lines
 

@@ -38,20 +38,11 @@ class ConfigSource(_FrozenModel):
     origin: str
 
 
-class ConfigWarning(_FrozenModel):
-    """A non-fatal finding recorded while loading."""
-
-    code: str
-    message: str
-    key: str | None = None
-
-
 class ConfigCheckReport(_FrozenModel):
     """Result of validating the effective configuration."""
 
     valid: bool
     errors: tuple[str, ...] = ()
-    warnings: tuple[ConfigWarning, ...] = ()
     snapshot: dict[str, object] | None = None
 
 

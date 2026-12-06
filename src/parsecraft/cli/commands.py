@@ -90,7 +90,6 @@ def config_check(as_json: args.JsonFlag = False, config_file: args.ConfigFileOpt
             report = ConfigCheckReport(
                 valid=False,
                 errors=(*report.errors, *errors),
-                warnings=report.warnings,
                 snapshot=report.snapshot,
             )
     if as_json:

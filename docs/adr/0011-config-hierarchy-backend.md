@@ -1,8 +1,9 @@
 # ADR-0011: The configuration merge is a library, not in-house code
 
 Date: 2026-12-06
-Status: Accepted (amends ADR-0001 §5; the public `ConfigEngine` surface and the
-application's layer order are unchanged)
+Status: Accepted (amends ADR-0001 §5; the `ConfigEngine` surface and the
+application's layer order are unchanged apart from the removed migration and
+warning APIs)
 
 ## Context
 
@@ -39,7 +40,7 @@ tools in the workspace use.
 
 ## Decision
 
-**1. Keep the public surface; replace the backend.** `ConfigEngine`, the
+**1. Keep the merge-facing surface; replace the backend.** `ConfigEngine`, the
 `ConfigLayer` order (`default → global → project → env → cli`), the
 `ConfigSource`/`ConfigShowEntry` models, strict `ConfigSchema` validation,
 `${VAR}` secrets and declaring-file-relative `path_keys` stay as documented.
@@ -57,8 +58,8 @@ pydantic-settings had.
 `deprecated_aliases`, the alias warnings and the `tomlkit` dependency are
 removed. Nothing in production called them, and keeping a second writer for a
 file the engine otherwise only reads was a maintenance surface with no user.
-`ConfigWarning` remains in the model because warnings are part of the report
-contract; the merge currently emits none.
+`ConfigWarning` went with them: nothing emitted one, so the
+report no longer carries a warning channel.
 
 **4. Discovery is the application's policy, not the library's default.**
 `build_engine(None)` asks for `Hierarchy.for_app(APP_NAME, search_parents=False,
