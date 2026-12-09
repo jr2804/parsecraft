@@ -1,6 +1,6 @@
 name: ci-macos
 
-# The macOS leg, in its OWN workflow so it can never hold up a release.
+# The macOS leg, in its OWN workflow, and on a schedule instead of every push.
 #
 # A hosted macOS runner can be unavailable for an entire run: GitHub never
 # hands the cell to a runner and cancels it ("The job was not acquired by
@@ -8,28 +8,32 @@ name: ci-macos
 # constraints, jobs targeting macOS arm64 runners may experience longer queue
 # times"). Observed 2026-11-04 on push cd37a0a: four macOS cells queued for 15
 # minutes with no runner and were cancelled, while every cell that actually
-# ran was green.
+# ran was green. On 2026-12-09 the same starvation cancelled the 3.14 extras
+# cell on every attempt of a README-only pull request, mailing the owner for an
+# infrastructure problem no commit caused.
 #
-# A macOS cell that TIMES OUT must not block the release (user ruling
-# 2026-11-04). It could not be fixed inside ci.yml: a job that is still
-# waiting for a runner keeps the RUN open, so the release - which waits for
-# the ci run to complete - would wait for the macOS leg either way. Moving the
-# leg out means the ci run finishes as soon as ubuntu and windows are done.
+# Two things follow, and this workflow keeps both:
+#   1. The leg can never hold up a release. The release is triggered by `ci`
+#      and never by `ci-macos`; moving it out means the ci run finishes as soon
+#      as ubuntu and windows are done.
+#   2. It does NOT run on every push or pull request. A starved cell then costs
+#      one nightly signal instead of an email per commit. The coverage is still
+#      there: the nightly schedule runs it, and workflow_dispatch runs it on
+#      demand (any branch). Ubuntu and Windows keep the per-push matrix.
 #
-# The macOS leg is still tested and still reported (a red run on the commit),
-# and `ci-retry.yml` still re-runs its capacity-cancelled cells. It simply
-# cannot gate a release.
+# The test cells mirror the gated job's steps (`tests/test_ci_macos_leg.py`
+# pins that); a macOS regression is reported on the nightly run, never on a
+# release.
 on:
-  push:
-    branches:
-    - main
-  pull_request:
-    branches:
-    - main
+  schedule:
+    # Nightly, off the top of the hour to avoid the busy cron edge.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Nightly and manual runs are serialized, never cancelled by each other.
+  cancel-in-progress: false
 
 defaults:
   run:
@@ -48,9 +52,12 @@ env:
 jobs:
 
   tests-macos:
-    # Observed 8-12 min across the matrix; 30 min bounds a hung cell.
-    timeout-minutes: 30
+    # Observed 8-12 min when a runner is assigned; 20 min bounds a hung cell.
+    timeout-minutes: 20
     strategy:
+      # One starved or failing cell must not cancel its sibling: a cancellation
+      # would hide whether the platform itself ran.
+      fail-fast: false
       matrix:
         python-version:
           - "3.13"
@@ -103,7 +110,8 @@ jobs:
     # same reason the test cells do - so nothing macOS can do reaches the
     # release. The verdict is the script's, exactly as in ci.yml: a recorded
     # upstream wheel gap passes, anything else fails the cell (pc-7qq). A
-    # failing cell gates nothing here: the release is triggered by `ci`.
+    # failing cell gates nothing: the release is triggered by `ci`, and this
+    # workflow runs nightly/manually rather than on every push.
     strategy:
       fail-fast: false
       matrix:

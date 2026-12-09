@@ -9,9 +9,10 @@ It could not be fixed inside `ci.yml`: a job still waiting for a runner keeps
 the RUN open, so the release — which waits for the ci run to complete — would
 wait for the macOS leg either way, and a cancelled cell can still decide the
 run's conclusion. So the macOS legs live in their own workflow, `ci-macos.yml`,
-which the release never waits for. The macOS leg is still tested, still
-reported on the commit, and still retried by `ci-retry.yml` — it simply cannot
-gate a release.
+which the release never waits for. The macOS leg is still tested
+nightly and on demand, but it no longer runs per push, so a starved cell costs
+one nightly signal instead of an email per commit; it simply cannot gate a
+release.
 """
 
 from __future__ import annotations
@@ -43,6 +44,16 @@ def test_the_macos_leg_has_its_own_workflow() -> None:
     assert "runs-on: macos-latest" in macos
     assert "tests-macos" in macos
     assert "extras-availability-macos" in macos
+
+
+def test_the_macos_leg_does_not_run_on_every_push() -> None:
+    """A starved cell must not email the owner for every commit."""
+    macos = _CI_MACOS.read_text(encoding="utf-8")
+    on_block = macos.split("on:", 1)[1].split("concurrency:", 1)[0]
+    assert "schedule:" in on_block
+    assert "workflow_dispatch:" in on_block
+    assert "push:" not in on_block
+    assert "pull_request:" not in on_block
 
 
 def test_the_macos_leg_runs_exactly_the_checks_the_gated_one_runs() -> None:
@@ -85,7 +96,7 @@ def test_the_release_waits_only_for_the_gated_workflow() -> None:
     assert "ci-macos" not in release
 
 
-def test_the_retry_workflow_covers_both_workflows() -> None:
-    """The macOS leg's capacity-cancelled cells are retried too."""
+def test_the_retry_workflow_covers_only_the_gated_workflow() -> None:
+    """The nightly macOS leg has no per-push run to retry."""
     retry = _CI_RETRY.read_text(encoding="utf-8")
-    assert "workflows: [ci, ci-macos]" in retry
+    assert "workflows: [ci]" in retry
