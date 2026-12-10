@@ -123,19 +123,21 @@ way. Keeping it in the same workflow would also leave the run's conclusion at
 the mercy of a cell that never ran.
 
 So the macOS legs live in their own workflow, `.github/workflows/ci-macos.yml`:
-the two test cells and the two free-threaded `extras-availability` cells. The
-release is triggered by `ci` and never by `ci-macos`, so nothing macOS can do
-reaches it — not a timeout, not a capacity cancellation, and not a macOS
-regression. **A macOS regression does not block a release either**: it is
-reported on the commit (the `ci-macos` run is red) and the release proceeds.
+the two test cells and the two free-threaded `extras-availability` cells. It
+runs on a **nightly schedule** and on **manual `workflow_dispatch`**, never on
+every push or pull request: a starved cell then costs one nightly signal
+instead of an email per commit. The release is triggered by `ci` and never by
+`ci-macos`, so nothing macOS can do reaches it — not a timeout, not a capacity
+cancellation, and not a macOS regression. **A macOS regression does not block a
+release either**: it is reported on the nightly run, and the release proceeds.
 The macOS leg is a signal, not a gate.
 
 The macOS leg is neither skipped nor hidden: it runs the same steps as the
-gated job (`tests/test_ci_macos_leg.py` pins that), its run is on the commit,
-and `ci-retry.yml` re-runs its capacity-cancelled cells exactly as it does for
-the gated workflow's.
+gated job (`tests/test_ci_macos_leg.py` pins that), and a manual dispatch runs
+it on any branch. Its jobs carry bounded timeouts, and the test matrix sets
+`fail-fast: false` so one starved or failing cell cannot cancel its sibling.
 
-### Cancelled cells are retried, not treated as failures
+### Capacity-cancelled cells of the gated workflow are retried
 
 A hosted macOS runner can be unavailable for an entire run: GitHub never hands
 the cell to a runner and cancels it. The cell's own annotation says it —
@@ -146,8 +148,11 @@ no macOS code ever executed. Observed 2026-11-04 on push `cd37a0a`: four
 macOS cells queued for 15 minutes with no runner and were cancelled, while
 every cell that actually ran was green.
 
-`.github/workflows/ci-retry.yml` re-runs exactly those cells once the run
-has completed — for the `ci` run and for the `ci-macos` run alike:
+`.github/workflows/ci-retry.yml` re-runs exactly those cells once the **`ci`**
+run on `main` has completed. The retry was built for the per-push macOS leg;
+now that the leg is nightly/manual, it covers the gated `ci` workflow only, so
+a starved nightly cell stays visible on its own run instead of spending the
+retry budget.
 
 | Cell state | Retried | Why |
 | ---------- | ------- | --- |

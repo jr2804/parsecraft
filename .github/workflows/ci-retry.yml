@@ -19,9 +19,10 @@ name: ci-retry
 # GitHub's runner capacity forever.
 on:
   workflow_run:
-    # Both workflows: the macOS leg has its own workflow (ci-macos.yml), and
-    # its cells need the same capacity retry.
-    workflows: [ci, ci-macos]
+    # Only the gated workflow. The macOS leg is nightly/manual now
+    # (ci-macos.yml), so it has no per-push run to retry; a starved nightly
+    # cell stays visible on its own run instead of spending the retry budget.
+    workflows: [ci]
     types: [completed]
     branches: [main]
 
