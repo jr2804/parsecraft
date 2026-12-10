@@ -9,15 +9,62 @@
   <a href="https://pypi.org/project/parsecraft/"><img alt="PyPI" src="https://img.shields.io/pypi/v/parsecraft.svg"></a>
 </p>
 
-ParseCraft reads a document into **typed chunks** — headings, paragraphs, lists,
-tables, figures — and projects them to Markdown as a deterministic rendering of
-one intermediate representation. Every converter, parser and OCR/VLM model stays
-isolated behind a backend, so the base install stays offline-clean and each
-heavy engine is opt-in.
+<!-- BANNER: 21:9 hero image, centered, width=100% -->
 
-Reach for it when several document readers have to agree on one output shape: a
-pipeline that ingests PDFs, office documents, HTML and scans, and needs the
-same typed structure from all of them.
+## What problem does this solve?
+
+Several document readers rarely agree on a shape. A PDF extractor returns one
+tree, an office reader another, an OCR or VLM model a third — and a pipeline
+that ingests PDFs, office documents, HTML and scans ends up translating between
+them.
+
+ParseCraft gives all of them one output: **typed chunks** — headings,
+paragraphs, lists, tables, figures — held in a single intermediate
+representation, with Markdown as a deterministic projection of it. Every
+converter, parser and OCR/VLM model stays isolated behind a backend, so the base
+install stays offline-clean and each heavy engine is opt-in.
+
+**Limits, up front:** the model-backed OCR/VLM extras need a GPU (the Tesseract
+path is CPU-only), and some backends carry copyleft licences — PyMuPDF is
+**AGPL-3.0-or-commercial**. The tables below state the cost of each route.
+
+## Contents
+
+- [What problem does this solve?](#what-problem-does-this-solve)
+- [Quickstart](#quickstart)
+- [Supported inputs](#supported-inputs)
+- [Optional dependencies](#optional-dependencies)
+- [OCR/VLM models](#ocrvlm-models)
+- [Install](#install)
+- [Convert a document](#convert-a-document)
+- [CLI](#cli)
+- [Configuration](#configuration)
+- [How it works](#how-it-works)
+- [Documentation](#documentation)
+- [License](#license)
+
+## Quickstart
+
+`pdf-inspector` is part of the base install, so a digital PDF needs no extra.
+
+```bash
+uv add parsecraft
+```
+
+```python
+from pathlib import Path
+from parsecraft.cli.convert import convert_source
+
+doc = convert_source(Path("report.pdf"))
+print([(block.kind.value, block.content) for block in doc.pages[0].blocks])
+```
+
+```text
+[('heading', 'Release notes'), ('paragraph', 'ParseCraft reads a document and emits typed chunks.')]
+```
+
+`--json` on the CLI emits the same `DocumentResult`; `to_markdown(doc)` projects
+it to Markdown.
 
 ## Supported inputs
 
